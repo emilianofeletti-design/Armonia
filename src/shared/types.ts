@@ -1,0 +1,176 @@
+export type TopicId =
+  | 'notazione'
+  | 'scala-cromatica'
+  | 'scale-maggiori'
+  | 'scala-minore-naturale'
+  | 'intervalli'
+  | 'triadi';
+
+export type SkillLevel = 'beginner' | 'intermediate' | 'advanced';
+export type PracticeMode = 'quiz' | 'ear';
+
+export interface NoteInfo {
+  pitchClass: number; // 0 = C ... 11 = B
+  sharpName: string;
+  flatName: string;
+  italianSharp: string;
+  italianFlat: string;
+  isBlack: boolean;
+}
+
+export interface AudioPrompt {
+  kind: 'note' | 'interval' | 'scale' | 'chord';
+  midiNotes: number[];
+  playbackStyle: 'melodic-up' | 'melodic-down' | 'harmonic' | 'arpeggio';
+  tempoBpm?: number;
+  referenceMidi?: number;
+}
+
+export interface VisualHint {
+  kind: 'staff' | 'keyboard' | 'formula';
+  midiNotes?: number[];
+  highlightRootMidi?: number;
+  clef?: 'treble' | 'bass';
+  formulaText?: string;
+}
+
+export interface MusicQuestion {
+  id: string;
+  signatureHash: string;
+  topicId: TopicId;
+  mode: PracticeMode;
+  skillLevel: SkillLevel;
+  conceptTag: string;
+  prompt: string;
+  subPrompt?: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  audioPrompt?: AudioPrompt;
+  visualHint?: VisualHint;
+  revealKeyboardMidi?: number[];
+  parMs: number;
+}
+
+export interface AnswerRecord {
+  questionId: string;
+  signatureHash: string;
+  conceptTag: string;
+  selectedIndex: number;
+  correctIndex: number;
+  isCorrect: boolean;
+  responseMs: number;
+  basePoints: number;
+  speedBonus: number;
+  streakMultiplier: number;
+  totalPoints: number;
+}
+
+export interface SessionAnalytics {
+  topicId: TopicId;
+  mode: PracticeMode;
+  skillLevel: SkillLevel;
+  seed: number;
+  totalQuestions: number;
+  correctCount: number;
+  accuracyPct: number;
+  avgResponseMs: number;
+  fastestMs: number;
+  totalScore: number;
+  speedBonusTotal: number;
+  maxStreak: number;
+  speedTier: 'Fulmine' | 'Rapido' | 'Costante' | 'Riflessivo';
+  weakConcepts: string[];
+  strongConcepts: string[];
+  nextRecommendedAction: string;
+  answers: AnswerRecord[];
+}
+
+export interface LessonSection {
+  heading: string;
+  body: string;
+  formula?: string;
+  interactiveExample?: {
+    label: string;
+    caption: string;
+    audioPrompt: AudioPrompt;
+    highlightMidi: number[];
+  };
+  keyPoints?: string[];
+}
+
+export interface TopicLesson {
+  id: TopicId;
+  order: number;
+  title: string;
+  shortTitle: string;
+  subtitle: string;
+  estimatedMinutes: number;
+  accentHue: 'indigo' | 'plum';
+  summary: string;
+  earTrainingFocus: string;
+  sections: LessonSection[];
+  quickReference: {
+    headers: string[];
+    rows: string[][];
+  };
+}
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  skillLevel: SkillLevel;
+  dailyGoalMinutes: number;
+  dailyGoalQuestions: number;
+  focusTopics: TopicId[];
+  reminderEnabled: boolean;
+  reminderTime: string; // HH:MM
+  reminderDays: number[]; // 0-6 (0=Dom..6=Sab)
+  totalXp: number;
+  currentStreak: number;
+  longestStreak: number;
+  lastPracticeDate: string; // YYYY-MM-DD or ''
+}
+
+export interface TopicMastery {
+  userId: string;
+  topicId: TopicId;
+  quizMastery: number;
+  earMastery: number;
+  questionsAnswered: number;
+  correctAnswers: number;
+  avgResponseMs: number;
+  bestScore: number;
+  currentLevel: number; // 1..3
+  easeFactor: number;
+  intervalDays: number;
+  nextReviewAt: string; // ISO date
+  recentHashes: string[]; // max 40
+}
+
+export interface PracticeSessionRecord {
+  id: string;
+  userId: string;
+  topicId: TopicId;
+  mode: PracticeMode;
+  skillLevel: SkillLevel;
+  totalQuestions: number;
+  correctCount: number;
+  accuracyPct: number;
+  avgResponseMs: number;
+  totalScore: number;
+  speedBonusTotal: number;
+  maxStreak: number;
+  seed: number;
+  weakConcepts: string[];
+  completedAt: string;
+}
+
+export interface StudyRecommendation {
+  topicId: TopicId;
+  mode: PracticeMode;
+  skillLevel: SkillLevel;
+  reason: string;
+  priorityScore: number;
+  dueForReview: boolean;
+}

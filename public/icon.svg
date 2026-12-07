@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="256" y1="0" x2="256" y2="262" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9E4F7E"/>
+      <stop offset="56%" stop-color="#DFA1B4"/>
+      <stop offset="100%" stop-color="#FCE7D9"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="256" y1="262" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6A7AE0"/>
+      <stop offset="100%" stop-color="#4854B8"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="262" fill="url(#sky)"/>
+  <rect y="262" width="512" height="250" fill="url(#sea)"/>
+  <!-- Horizon line -->
+  <line x1="0" y1="262" x2="512" y2="262" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="3"/>
+  <!-- Faceted crystalline musical iceberg underwater -->
+  <polygon points="146,262 366,262 318,386 256,456 188,374" fill="#A5B0F2"/>
+  <polygon points="146,262 256,262 256,456 188,374" fill="#DCE2FC"/>
+  <polygon points="256,262 366,262 318,386 256,456" fill="#8290E6"/>
+  <polygon points="204,262 292,262 256,368" fill="#F4F6FF" fill-opacity="0.88"/>
+  <!-- Crisp geometric eighth note above waterline -->
+  <g fill="#FFFFFF">
+    <rect x="218" y="108" width="16" height="122" rx="8"/>
+    <rect x="302" y="92" width="16" height="122" rx="8"/>
+    <polygon points="218,108 318,90 318,116 218,134"/>
+    <ellipse cx="204" cy="228" rx="28" ry="20" transform="rotate(-16 204 228)"/>
+    <ellipse cx="288" cy="212" rx="28" ry="20" transform="rotate(-16 288 212)"/>
+  </g>
+</svg>

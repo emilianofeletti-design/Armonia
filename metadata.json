@@ -1,0 +1,6 @@
+{
+  "name": "Armonia",
+  "description": "PWA open source per lo studio interattivo della teoria musicale, ear training e apprendimento adattivo offline.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,173 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { CHROMATIC_NOTES } from '../shared/musicData';
+import { audioEngine } from '../engine/audioEngine';
+
+interface MiniPianoKeyboardProps {
+  startMidi?: number; // default A3 = 57
+  endMidi?: number;   // default E5 = 76
+  highlightedMidis?: number[];
+  rootMidi?: number;
+  interactive?: boolean;
+  showLabels?: boolean;
+  compact?: boolean;
+}
+
+export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
+  startMidi = 57,
+  endMidi = 76,
+  highlightedMidis = [],
+  rootMidi,
+  interactive = true,
+  showLabels = true,
+  compact = false,
+}) => {
+  const [pressedMidi, setPressedMidi] = useState<number | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const highlightSet = new Set(highlightedMidis);
+
+  const keys: { midi: number; isBlack: boolean; label: string }[] = [];
+  for (let m = startMidi; m <= endMidi; m++) {
+    const info = CHROMATIC_NOTES[((m % 12) + 12) % 12];
+    keys.push({
+      midi: m,
+      isBlack: info.isBlack,
+      label: info.sharpName,
+    });
+  }
+
+  const whiteKeys = keys.filter((k) => !k.isBlack);
+  const whiteKeyWidthPct = 100 / whiteKeys.length;
+  // Guarantee minimum 42px white-key width on mobile so every key is comfortably tappable
+  const minTrackWidthPx = whiteKeys.length * 42;
+
+  const whiteIndexByMidi = new Map<number, number>();
+  whiteKeys.forEach((k, idx) => whiteIndexByMidi.set(k.midi, idx));
+
+  // Center scroll horizontally around the highlighted root note on small screens
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const targetMidi = rootMidi ?? highlightedMidis[0];
+    if (targetMidi === undefined) return;
+
+    const wIdx = whiteIndexByMidi.get(targetMidi) ?? whiteIndexByMidi.get(targetMidi - 1);
+    if (wIdx === undefined) return;
+    const targetCenter = ((wIdx + 0.5) / whiteKeys.length) * container.scrollWidth;
+    container.scrollTo({
+      left: Math.max(0, targetCenter - container.clientWidth / 2),
+      behavior: 'smooth',
+    });
+  }, [rootMidi, highlightedMidis, whiteKeys.length]);
+
+  const triggerNote = (midi: number) => {
+    if (!interactive) return;
+    setPressedMidi(midi);
+    audioEngine.playNote(midi, 0.75, 0.24, 0);
+    window.setTimeout(() => {
+      setPressedMidi((prev) => (prev === midi ? null : prev));
+    }, 240);
+  };
+
+  return (
+    <div
+      ref={scrollContainerRef}
+      className="w-full overflow-x-auto rounded-xl border border-[#DCE0F2] bg-white touch-pan-x"
+      role="group"
+      aria-label="Tastiera pianoforte interattiva"
+    >
+      <div
+        style={{ minWidth: `${minTrackWidthPx}px` }}
+        className={`relative w-full select-none ${compact ? 'h-28' : 'h-36 sm:h-40'}`}
+      >
+        {/* White keys */}
+        <div className="flex h-full w-full">
+          {whiteKeys.map((k) => {
+            const isHighlighted = highlightSet.has(k.midi);
+            const isRoot = rootMidi === k.midi;
+            const isPressed = pressedMidi === k.midi;
+
+            return (
+              <button
+                key={k.midi}
+                type="button"
+                onClick={() => triggerNote(k.midi)}
+                disabled={!interactive}
+                style={{ width: `${whiteKeyWidthPct}%` }}
+                className={`relative h-full border-r border-[#E5E8F4] last:border-r-0 flex flex-col items-center justify-end pb-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-[#5562C8] ${
+                  isPressed
+                    ? 'bg-[#DCE2FC]'
+                    : isRoot
+                      ? 'bg-[#9E4F7E]/18'
+                      : isHighlighted
+                        ? 'bg-[#5562C8]/16'
+                        : 'bg-white hover:bg-[#F6F7FC]'
+                }`}
+                aria-label={`Nota ${k.label}`}
+              >
+                {(isHighlighted || isRoot) && (
+                  <span
+                    className={`mb-1 h-2 w-2 rounded-full ${
+                      isRoot ? 'bg-[#9E4F7E]' : 'bg-[#5562C8]'
+                    }`}
+                  />
+                )}
+                {showLabels && (
+                  <span
+                    className={`font-mono text-[11px] font-medium leading-none ${
+                      isRoot
+                        ? 'text-[#9E4F7E] font-semibold'
+                        : isHighlighted
+                          ? 'text-[#5562C8] font-semibold'
+                          : 'text-[#8C93AE]'
+                    }`}
+                  >
+                    {k.label}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Black keys */}
+        {keys
+          .filter((k) => k.isBlack)
+          .map((k) => {
+            const prevWhiteIdx = whiteIndexByMidi.get(k.midi - 1);
+            if (prevWhiteIdx === undefined) return null;
+            const leftPct = (prevWhiteIdx + 1) * whiteKeyWidthPct - whiteKeyWidthPct * 0.36;
+            const widthPct = whiteKeyWidthPct * 0.72;
+            const isHighlighted = highlightSet.has(k.midi);
+            const isRoot = rootMidi === k.midi;
+            const isPressed = pressedMidi === k.midi;
+
+            return (
+              <button
+                key={k.midi}
+                type="button"
+                onClick={() => triggerNote(k.midi)}
+                disabled={!interactive}
+                style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                className={`absolute top-0 z-10 h-[58%] rounded-b-lg flex flex-col items-center justify-end pb-2 transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-[#5562C8] ${
+                  isPressed
+                    ? 'bg-[#6F7CE0]'
+                    : isRoot
+                      ? 'bg-[#9E4F7E]'
+                      : isHighlighted
+                        ? 'bg-[#5562C8]'
+                        : 'bg-[#20253A] hover:bg-[#313857]'
+                }`}
+                aria-label={`Nota ${k.label}`}
+              >
+                {(isHighlighted || isRoot) && (
+                  <span className="font-mono text-[10px] text-white font-semibold leading-none">
+                    {k.label}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+      </div>
+    </div>
+  );
+};

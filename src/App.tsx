@@ -1,0 +1,347 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { BarChart3, BookOpen, Compass, Headphones, SlidersHorizontal } from 'lucide-react';
+import type { PracticeMode, SessionAnalytics, SkillLevel, TopicId, UserProfile } from './shared/types';
+import { auth, signInWithGoogle, signOutUser } from './lib/firebase';
+import {
+  flushOfflineSyncQueue,
+  loadLocalSnapshot,
+  persistStudyPlan,
+  recordCompletedSession,
+  syncWithFirestoreOnLogin,
+  type LocalStoreSnapshot,
+} from './lib/storage';
+import { startDailyReminderWatcher } from './lib/notifications';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
+import { DashboardView } from './components/DashboardView';
+import { LessonsView } from './components/LessonsView';
+import { PracticeView } from './components/PracticeView';
+import { ProgressView } from './components/ProgressView';
+import { SettingsAndApiView } from './components/SettingsAndApiView';
+
+type TabId = 'dashboard' | 'lessons' | 'practice' | 'progress' | 'settings';
+
+const NAV_ITEMS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: Compass },
+  { id: 'lessons', label: 'Teoria', icon: BookOpen },
+  { id: 'practice', label: 'Esercizi', icon: Headphones },
+  { id: 'progress', label: 'Progressi', icon: BarChart3 },
+  { id: 'settings', label: 'Piano', icon: SlidersHorizontal },
+];
+
+function ArmoniaApp() {
+  const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const [store, setStore] = useState<LocalStoreSnapshot>(() => loadLocalSnapshot());
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authError, setAuthError] = useState<string>('');
+
+  const [selectedLessonTopic, setSelectedLessonTopic] = useState<TopicId>('notazione');
+  const [practiceTopic, setPracticeTopic] = useState<TopicId>('notazione');
+  const [practiceMode, setPracticeMode] = useState<PracticeMode>('quiz');
+  const [practiceLevel, setPracticeLevel] = useState<SkillLevel>(store.profile.skillLevel);
+  const [autoStartSignal, setAutoStartSignal] = useState<number>(0);
+
+  const isOnline = useOnlineStatus();
+  const storeRef = useRef(store);
+  storeRef.current = store;
+
+  // Firebase Auth listener & automatic Firestore synchronization
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (user && navigator.onLine) {
+        try {
+          const synced = await syncWithFirestoreOnLogin(
+            user.uid,
+            user.displayName || user.email?.split('@')[0] || 'Studente',
+          );
+          setStore(synced);
+          const flushed = await flushOfflineSyncQueue(synced.profile);
+          if (flushed > 0) {
+            const refreshed = await syncWithFirestoreOnLogin(
+              user.uid,
+              synced.profile.displayName,
+            );
+            setStore(refreshed);
+          }
+        } catch (err) {
+          console.error('Sync warning:', err);
+        }
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  // Flush queued offline sessions when browser returns online
+  useEffect(() => {
+    if (!isOnline || !firebaseUser || store.pendingSyncCount === 0) return;
+    void flushOfflineSyncQueue(store.profile).then((count) => {
+      if (count > 0) {
+        setStore((prev) => ({ ...prev, pendingSyncCount: 0 }));
+      }
+    });
+  }, [isOnline, firebaseUser, store.pendingSyncCount, store.profile]);
+
+  // Daily study reminder watcher
+  useEffect(() => {
+    return startDailyReminderWatcher(() => ({
+      enabled: storeRef.current.profile.reminderEnabled,
+      time: storeRef.current.profile.reminderTime,
+      days: storeRef.current.profile.reminderDays,
+    }));
+  }, []);
+
+  const handleStartPractice = useCallback(
+    (topicId: TopicId, mode: PracticeMode, level?: SkillLevel) => {
+      setPracticeTopic(topicId);
+      setPracticeMode(mode);
+      setPracticeLevel(level ?? storeRef.current.profile.skillLevel);
+      setAutoStartSignal((n) => n + 1);
+      setActiveTab('practice');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [],
+  );
+
+  const handleOpenLesson = useCallback((topicId: TopicId) => {
+    setSelectedLessonTopic(topicId);
+    setActiveTab('lessons');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleSessionComplete = useCallback(async (analytics: SessionAnalytics) => {
+    const updated = await recordCompletedSession(storeRef.current, analytics);
+    setStore(updated);
+  }, []);
+
+  const handleSaveProfile = useCallback(
+    async (
+      patch: Pick<
+        UserProfile,
+        | 'displayName'
+        | 'skillLevel'
+        | 'dailyGoalMinutes'
+        | 'dailyGoalQuestions'
+        | 'focusTopics'
+        | 'reminderEnabled'
+        | 'reminderTime'
+        | 'reminderDays'
+      >,
+    ) => {
+      const updated = await persistStudyPlan(storeRef.current, patch);
+      setStore(updated);
+      setPracticeLevel(updated.profile.skillLevel);
+    },
+    [],
+  );
+
+  const handleSignIn = useCallback(async () => {
+    setAuthError('');
+    try {
+      await signInWithGoogle();
+    } catch {
+      setAuthError('Accesso annullato o bloccato dal browser. Puoi comunque continuare offline.');
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    await signOutUser();
+    setFirebaseUser(null);
+  }, []);
+
+  const handleManualSync = useCallback(async () => {
+    if (!firebaseUser) return;
+    await flushOfflineSyncQueue(storeRef.current.profile);
+    const refreshed = await syncWithFirestoreOnLogin(
+      firebaseUser.uid,
+      storeRef.current.profile.displayName,
+    );
+    setStore(refreshed);
+  }, [firebaseUser]);
+
+  return (
+    <div
+      className="min-h-screen text-[#171A2B] flex flex-col"
+      style={{
+        background:
+          'linear-gradient(180deg, #FDF8F8 0%, #F7F7FC 28%, #F8F9FD 100%)',
+      }}
+    >
+      {/* Desktop 3-Zone Top Bar (Compact 56px mobile header keeping total sticky height <= 15%) */}
+      <header className="sticky top-0 z-30 h-14 md:h-16 bg-white/90 backdrop-blur-md border-b border-[#E5E8F4]">
+        <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3 md:gap-8">
+          {/* Zone 1: Clean single-line brand wordmark */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('dashboard')}
+            className="font-display text-xl font-semibold tracking-tight text-[#171A2B] whitespace-nowrap shrink-0 hover:text-[#5562C8] transition-colors"
+          >
+            Armonia
+          </button>
+
+          {/* Zone 2: 5 clean single-line text navigation links on desktop */}
+          <nav
+            aria-label="Navigazione principale"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-[#555C78]"
+          >
+            {NAV_ITEMS.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+                    active
+                      ? 'text-[#171A2B] border-[#5562C8] font-semibold'
+                      : 'border-transparent hover:text-[#171A2B]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Single primary action (Install PWA when available, else Account / Sync) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={() => (firebaseUser ? setActiveTab('settings') : void handleSignIn())}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#171A2B] text-white text-xs font-semibold hover:bg-[#272C45] transition-colors whitespace-nowrap shrink-0"
+            >
+              {firebaseUser ? store.profile.displayName.split(' ')[0] : 'Accedi'}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {authError && (
+        <div className="max-w-6xl mx-auto w-full px-4 sm:px-6 pt-3">
+          <div className="rounded-xl border border-[#EADCE5] bg-[#FDF9FB] px-4 py-2.5 text-xs text-[#9E4F7E] flex items-center justify-between gap-2">
+            <span>{authError}</span>
+            <button
+              type="button"
+              onClick={() => setAuthError('')}
+              className="font-semibold underline whitespace-nowrap"
+            >
+              Chiudi
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Container */}
+      <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 py-5 sm:py-8 pb-28 md:pb-12">
+        {activeTab === 'dashboard' && (
+          <DashboardView
+            profile={store.profile}
+            masteryMap={store.masteryMap}
+            sessions={store.sessions}
+            onStartPractice={handleStartPractice}
+            onOpenLesson={handleOpenLesson}
+          />
+        )}
+
+        {activeTab === 'lessons' && (
+          <LessonsView
+            selectedTopicId={selectedLessonTopic}
+            onSelectTopic={setSelectedLessonTopic}
+            onStartPractice={handleStartPractice}
+          />
+        )}
+
+        {activeTab === 'practice' && (
+          <PracticeView
+            initialTopicId={practiceTopic}
+            initialMode={practiceMode}
+            initialLevel={practiceLevel}
+            autoStartSignal={autoStartSignal}
+            masteryMap={store.masteryMap}
+            onSessionComplete={handleSessionComplete}
+            onReturnDashboard={() => setActiveTab('dashboard')}
+          />
+        )}
+
+        {activeTab === 'progress' && (
+          <ProgressView
+            masteryMap={store.masteryMap}
+            sessions={store.sessions}
+            onStartPractice={handleStartPractice}
+          />
+        )}
+
+        {activeTab === 'settings' && (
+          <SettingsAndApiView
+            profile={store.profile}
+            firebaseUser={firebaseUser}
+            pendingSyncCount={store.pendingSyncCount}
+            onSaveProfile={handleSaveProfile}
+            onSignIn={handleSignIn}
+            onSignOut={handleSignOut}
+            onSyncNow={handleManualSync}
+          />
+        )}
+      </main>
+
+      {/* Quiet Desktop Footer */}
+      <footer className="hidden md:block border-t border-[#E5E8F4] bg-white">
+        <div className="max-w-6xl mx-auto px-6 py-5 flex items-center justify-between text-xs text-[#7D85A2]">
+          <span>Armonia · Progetto gratuito e open source per lo studio della teoria musicale</span>
+          <a
+            href="/api/v1/openapi.json"
+            target="_blank"
+            rel="noreferrer"
+            className="hover:text-[#5562C8] transition-colors"
+          >
+            Documentazione API OpenAPI 3.0
+          </a>
+        </div>
+      </footer>
+
+      {/* Mobile Fixed Bottom Tab Bar (Thumb-Zone Navigation Anchor) */}
+      <nav
+        aria-label="Navigazione mobile"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5E8F4] pb-safe"
+      >
+        <div className="grid grid-cols-5 h-16 items-center">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(item.id);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
+                  active ? 'text-[#5562C8]' : 'text-[#6A7291]'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[10px] font-medium tracking-tight leading-none">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      <OfflineIndicator pendingSyncCount={store.pendingSyncCount} />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <ArmoniaApp />
+    </ErrorBoundary>
+  );
+}

@@ -1,0 +1,324 @@
+import React from 'react';
+import { ArrowRight, BookOpen, Headphones, Play, Sparkles } from 'lucide-react';
+import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
+import { buildDailyStudyRecommendations } from '../shared/learningEngine';
+import type {
+  PracticeMode,
+  PracticeSessionRecord,
+  SkillLevel,
+  TopicId,
+  TopicMastery,
+  UserProfile,
+} from '../shared/types';
+import { HorizonIllustration } from './HorizonIllustration';
+
+interface DashboardViewProps {
+  profile: UserProfile;
+  masteryMap: Partial<Record<TopicId, TopicMastery>>;
+  sessions: PracticeSessionRecord[];
+  onStartPractice: (topicId: TopicId, mode: PracticeMode, level?: SkillLevel) => void;
+  onOpenLesson: (topicId: TopicId) => void;
+}
+
+const LEVEL_LABELS: Record<SkillLevel, string> = {
+  beginner: 'Principiante',
+  intermediate: 'Intermedio',
+  advanced: 'Avanzato',
+};
+
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  profile,
+  masteryMap,
+  sessions,
+  onStartPractice,
+  onOpenLesson,
+}) => {
+  const recommendations = buildDailyStudyRecommendations(profile, masteryMap);
+  const topRec = recommendations[0];
+  const topLesson = getLessonById(topRec.topicId);
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayQuestions = sessions
+    .filter((s) => s.completedAt.slice(0, 10) === todayIso)
+    .reduce((acc, s) => acc + s.totalQuestions, 0);
+  const dailyPct = Math.min(100, Math.round((todayQuestions / Math.max(1, profile.dailyGoalQuestions)) * 100));
+
+  const masteryValues = Object.values(masteryMap).filter((m): m is TopicMastery => Boolean(m));
+  const totalAnswered = masteryValues.reduce((acc, m) => acc + m.questionsAnswered, 0);
+  const totalCorrect = masteryValues.reduce((acc, m) => acc + m.correctAnswers, 0);
+  const avgAccuracy = totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
+
+  const avgMs =
+    masteryValues.length > 0
+      ? Math.round(
+          masteryValues.reduce((acc, m) => acc + m.avgResponseMs, 0) /
+            Math.max(1, masteryValues.filter((m) => m.avgResponseMs > 0).length),
+        )
+      : 0;
+
+  return (
+    <div className="space-y-8">
+      {/* Editorial Hero with subtle twilight-to-indigo atmospheric background */}
+      <section className="relative overflow-hidden rounded-3xl border border-[#DCE0F2] bg-white">
+        <HorizonIllustration className="absolute inset-0" />
+        <div className="relative z-10 p-6 sm:p-8 lg:p-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="max-w-2xl space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#555C78]">
+              <span>Percorso adattivo</span>
+              <span aria-hidden="true">·</span>
+              <span>Livello {LEVEL_LABELS[profile.skillLevel]}</span>
+              <span aria-hidden="true">·</span>
+              <span>Offline pronto</span>
+            </div>
+            <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-[#171A2B]">
+              {topLesson.order < 10 ? `0${topLesson.order}. ` : `${topLesson.order}. `}
+              {topLesson.title}
+            </h1>
+            <p className="text-sm sm:text-base text-[#3E445D] leading-relaxed">
+              {topRec.reason}
+            </p>
+          </div>
+
+          <div className="w-full lg:w-[400px] shrink-0 space-y-4">
+            {/* Daily goal progress bar */}
+            <div className="space-y-1.5 rounded-2xl bg-white/80 backdrop-blur-xs border border-[#E5E8F4] p-3.5">
+              <div className="flex items-center justify-between text-xs text-[#555C78]">
+                <span>Obiettivo quotidiano</span>
+                <span className="font-mono tabular-nums font-medium text-[#171A2B]">
+                  {todayQuestions} / {profile.dailyGoalQuestions} ({dailyPct}%)
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-[#EEF0FA] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#9E4F7E] to-[#5562C8] transition-all duration-300"
+                  style={{ width: `${dailyPct}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Thumb-friendly full-width mobile CTAs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => onStartPractice(topRec.topicId, topRec.mode, topRec.skillLevel)}
+                className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-3 rounded-xl bg-[#5562C8] text-white text-sm font-semibold hover:bg-[#4652B4] active:scale-[0.98] transition-all whitespace-nowrap"
+              >
+                {topRec.mode === 'ear' ? (
+                  <Headphones className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Play className="w-4 h-4 shrink-0" />
+                )}
+                <span>
+                  {topRec.mode === 'ear' ? 'Avvia Ear Training' : 'Avvia Quiz Teoria'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenLesson(topRec.topicId)}
+                className="inline-flex items-center justify-center gap-2 min-h-[48px] px-5 py-3 rounded-xl border border-[#DCE0F2] bg-white/95 text-[#171A2B] text-sm font-medium hover:bg-[#F4F6FC] active:scale-[0.98] transition-all whitespace-nowrap"
+              >
+                <BookOpen className="w-4 h-4 text-[#9E4F7E] shrink-0" />
+                <span>Consulta lezione</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4-column KPI strip */}
+      <section
+        aria-label="Riepilogo prestazioni"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+      >
+        <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
+          <p className="text-xs font-medium text-[#555C78]">Serie attiva</p>
+          <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#171A2B]">
+            {profile.currentStreak}
+            <span className="ml-1 font-sans text-xs font-normal text-[#555C78]">giorni</span>
+          </p>
+          <p className="mt-1 text-xs text-[#7D85A2] font-mono tabular-nums">
+            Record: {profile.longestStreak} gg
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
+          <p className="text-xs font-medium text-[#555C78]">Punteggio totale</p>
+          <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#5562C8]">
+            {profile.totalXp.toLocaleString('it-IT')}
+          </p>
+          <p className="mt-1 text-xs text-[#7D85A2]">Accuratezza + velocità</p>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
+          <p className="text-xs font-medium text-[#555C78]">Precisione media</p>
+          <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#171A2B]">
+            {totalAnswered > 0 ? `${avgAccuracy}%` : '—'}
+          </p>
+          <p className="mt-1 text-xs text-[#7D85A2] font-mono tabular-nums">
+            {totalAnswered} risposte totali
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
+          <p className="text-xs font-medium text-[#555C78]">Velocità media</p>
+          <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#9E4F7E]">
+            {avgMs > 0 ? `${(avgMs / 1000).toFixed(1)}s` : '—'}
+          </p>
+          <p className="mt-1 text-xs text-[#7D85A2]">Tempo medio per risposta</p>
+        </div>
+      </section>
+
+      {/* 6-Topic Interactive Curriculum Roadmap */}
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#171A2B]">
+              Programma di Teoria ed Ear Training
+            </h2>
+            <p className="text-sm text-[#555C78] mt-0.5">
+              Sei moduli progressivi con sequenze deterministiche senza ripetizioni sistematiche.
+            </p>
+          </div>
+          <p className="text-xs text-[#555C78] font-mono tabular-nums">
+            {CURRICULUM_LESSONS.length} argomenti · accesso offline
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {CURRICULUM_LESSONS.map((lesson) => {
+            const mastery = masteryMap[lesson.id];
+            const quizPct = mastery?.quizMastery ?? 0;
+            const earPct = mastery?.earMastery ?? 0;
+            const isFocus = profile.focusTopics.includes(lesson.id);
+            const rec = recommendations.find((r) => r.topicId === lesson.id);
+
+            return (
+              <article
+                key={lesson.id}
+                className="rounded-2xl bg-white border border-[#E5E8F4] p-5 flex flex-col justify-between gap-5 hover:border-[#C7CEE9] transition-colors"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-xs text-[#555C78]">
+                    <span className="font-mono tabular-nums font-medium text-[#5562C8]">
+                      0{lesson.order}
+                    </span>
+                    <div className="flex items-center gap-1.5 truncate">
+                      <span>{lesson.estimatedMinutes} min</span>
+                      {isFocus && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[#9E4F7E] font-medium">Nel tuo piano</span>
+                        </>
+                      )}
+                      {rec?.dueForReview && mastery && mastery.questionsAnswered > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-[#5562C8] font-medium">Ripasso</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <h3 className="mt-2 font-display text-lg font-semibold text-[#171A2B]">
+                    {lesson.title}
+                  </h3>
+                  <p className="mt-1.5 text-sm text-[#555C78] leading-relaxed">
+                    {lesson.subtitle}
+                  </p>
+                </div>
+
+                <div className="space-y-4">
+                  {/* Dual progress bars: Theory & Ear Training */}
+                  <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#F0F2FA]">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-[#555C78]">
+                        <span>Teoria</span>
+                        <span className="font-mono tabular-nums font-medium text-[#171A2B]">
+                          {quizPct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#EEF0FA] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#5562C8] transition-all"
+                          style={{ width: `${quizPct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-[#555C78]">
+                        <span>Ear Training</span>
+                        <span className="font-mono tabular-nums font-medium text-[#171A2B]">
+                          {earPct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#F7EDF2] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#9E4F7E] transition-all"
+                          style={{ width: `${earPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Action bar with 44px+ touch targets */}
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenLesson(lesson.id)}
+                      className="min-h-[44px] px-2.5 rounded-xl border border-[#E5E8F4] bg-[#F8F9FD] text-xs font-medium text-[#171A2B] hover:bg-[#EEF0FA] transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-[#555C78] shrink-0" />
+                      <span>Lezione</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onStartPractice(lesson.id, 'quiz')}
+                      className="min-h-[44px] px-2.5 rounded-xl bg-[#5562C8] text-xs font-medium text-white hover:bg-[#4652B4] transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      <span>Quiz</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onStartPractice(lesson.id, 'ear')}
+                      className="min-h-[44px] px-2.5 rounded-xl bg-[#9E4F7E] text-xs font-medium text-white hover:bg-[#88416B] transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+                    >
+                      <Headphones className="w-3.5 h-3.5 shrink-0" />
+                      <span>Ear</span>
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Quick shortcut footer note for spaced repetition */}
+      {sessions.length > 0 && (
+        <section className="rounded-2xl bg-white border border-[#E5E8F4] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-medium text-[#555C78]">Ultima sessione completata</p>
+            <p className="mt-1 text-sm font-semibold text-[#171A2B]">
+              {getLessonById(sessions[0].topicId).title} ·{' '}
+              {sessions[0].mode === 'ear' ? 'Ear Training' : 'Quiz Teoria'} ·{' '}
+              <span className="font-mono tabular-nums text-[#5562C8]">
+                {sessions[0].accuracyPct}% ({sessions[0].totalScore} pt)
+              </span>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onStartPractice(sessions[0].topicId, sessions[0].mode)}
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl border border-[#DCE0F2] text-xs font-semibold text-[#5562C8] hover:bg-[#F4F6FC] transition-colors whitespace-nowrap shrink-0"
+          >
+            <span>Ripeti con nuove domande</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </section>
+      )}
+    </div>
+  );
+};
