@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Headphones, Play, Sparkles, Volume2 } from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
 import type { PracticeMode, TopicId } from '../shared/types';
@@ -22,8 +22,29 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
     lesson.sections[0]?.interactiveExample?.highlightMidi ?? [60, 64, 67],
   );
   const [isPlaying, setIsPlaying] = useState(false);
+  const playTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const next = getLessonById(selectedTopicId);
+    setActiveHighlight(next.sections[0]?.interactiveExample?.highlightMidi ?? [60, 64, 67]);
+  }, [selectedTopicId]);
+
+  useEffect(() => {
+    return () => {
+      if (playTimerRef.current !== null) {
+        window.clearTimeout(playTimerRef.current);
+      }
+      audioEngine.stopAll();
+    };
+  }, []);
 
   const handleSelectTopic = (id: TopicId) => {
+    if (playTimerRef.current !== null) {
+      window.clearTimeout(playTimerRef.current);
+      playTimerRef.current = null;
+    }
+    audioEngine.stopAll();
+    setIsPlaying(false);
     onSelectTopic(id);
     const next = getLessonById(id);
     setActiveHighlight(next.sections[0]?.interactiveExample?.highlightMidi ?? [60, 64, 67]);
@@ -32,10 +53,16 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
   const playExample = (sectionIdx: number) => {
     const example = lesson.sections[sectionIdx]?.interactiveExample;
     if (!example) return;
+    if (playTimerRef.current !== null) {
+      window.clearTimeout(playTimerRef.current);
+    }
     setActiveHighlight(example.highlightMidi);
     setIsPlaying(true);
     const durationMs = audioEngine.playAudioPrompt(example.audioPrompt);
-    window.setTimeout(() => setIsPlaying(false), Math.max(400, durationMs));
+    playTimerRef.current = window.setTimeout(() => {
+      setIsPlaying(false);
+      playTimerRef.current = null;
+    }, Math.max(400, durationMs));
   };
 
   return (

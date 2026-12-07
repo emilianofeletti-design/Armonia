@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Bell, Check, Cloud, Code2, LogIn, LogOut, RefreshCw, Send } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { CURRICULUM_LESSONS } from '../shared/musicData';
@@ -47,6 +47,12 @@ const API_ENDPOINTS = [
   { method: 'GET', path: '/api/v1/health', auth: 'Pubblica', desc: 'Stato operativo del servizio API.' },
   { method: 'GET', path: '/api/v1/openapi.json', auth: 'Pubblica', desc: 'Specifica OpenAPI 3.0.3 completa.' },
   { method: 'GET', path: '/api/v1/curriculum', auth: 'Pubblica', desc: 'I 6 moduli di teoria musicale ed ear training.' },
+  {
+    method: 'GET',
+    path: '/api/v1/curriculum/:topicId',
+    auth: 'Pubblica',
+    desc: 'Dettaglio singolo argomento e tabelle di riferimento.',
+  },
   {
     method: 'POST',
     path: '/api/v1/engine/sequence',
@@ -97,6 +103,26 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
   const [apiPreview, setApiPreview] = useState<string>('');
   const [testingApi, setTestingApi] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setDisplayName(profile.displayName);
+    setSkillLevel(profile.skillLevel);
+    setDailyGoalMinutes(profile.dailyGoalMinutes);
+    setDailyGoalQuestions(profile.dailyGoalQuestions);
+    setFocusTopics(profile.focusTopics);
+    setReminderEnabled(profile.reminderEnabled);
+    setReminderTime(profile.reminderTime);
+    setReminderDays(profile.reminderDays);
+  }, [profile]);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current !== null) {
+        window.clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
 
   const toggleFocusTopic = (id: TopicId) => {
     setFocusTopics((prev) =>
@@ -127,7 +153,13 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
       reminderDays,
     });
     setSavedNotice(true);
-    window.setTimeout(() => setSavedNotice(false), 2600);
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+    }
+    savedTimerRef.current = window.setTimeout(() => {
+      setSavedNotice(false);
+      savedTimerRef.current = null;
+    }, 2600);
   };
 
   const handleEnableNotifications = async () => {
@@ -158,25 +190,27 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
   const runApiProbe = async (kind: 'health' | 'sequence') => {
     setTestingApi(true);
     try {
-      if (kind === 'health') {
-        const resp = await fetch('/api/v1/health');
-        const json = await resp.json();
+      const resp =
+        kind === 'health'
+          ? await fetch('/api/v1/health')
+          : await fetch('/api/v1/engine/sequence', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                topicId: focusTopics[0] ?? 'intervalli',
+                mode: 'ear',
+                skillLevel,
+                count: 3,
+                seed: 4242,
+                recentHashes: [],
+              }),
+            });
+      const text = await resp.text();
+      try {
+        const json = JSON.parse(text);
         setApiPreview(JSON.stringify(json, null, 2));
-      } else {
-        const resp = await fetch('/api/v1/engine/sequence', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            topicId: focusTopics[0] ?? 'intervalli',
-            mode: 'ear',
-            skillLevel,
-            count: 3,
-            seed: 4242,
-            recentHashes: [],
-          }),
-        });
-        const json = await resp.json();
-        setApiPreview(JSON.stringify(json, null, 2));
+      } catch {
+        setApiPreview(`HTTP ${resp.status}: ${text.slice(0, 400)}`);
       }
     } catch {
       setApiPreview('Modalità offline attiva: l’API REST risponde quando la connessione è presente; il motore locale continua a funzionare.');

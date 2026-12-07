@@ -8,6 +8,8 @@ import type { AudioPrompt } from '../shared/types';
 class MusicAudioEngine {
   private ctx: AudioContext | null = null;
   private activeTimeouts: number[] = [];
+  private activeOscillators: OscillatorNode[] = [];
+  private activeBusGains: GainNode[] = [];
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -27,14 +29,36 @@ class MusicAudioEngine {
       window.clearTimeout(t);
     }
     this.activeTimeouts = [];
+
+    const ctx = this.ctx;
+    const now = ctx ? ctx.currentTime : 0;
+    for (const g of this.activeBusGains) {
+      try {
+        g.gain.cancelScheduledValues(now);
+        g.gain.setTargetAtTime(0.0001, now, 0.015);
+      } catch {
+        // Ignore already disconnected nodes
+      }
+    }
+    for (const osc of this.activeOscillators) {
+      try {
+        osc.stop(now + 0.05);
+      } catch {
+        // Ignore already stopped oscillators
+      }
+    }
+    this.activeBusGains = [];
+    this.activeOscillators = [];
   }
 
   public playNote(midi: number, durationSec = 0.85, gainLevel = 0.24, delaySec = 0): void {
+    if (!Number.isFinite(midi) || !Number.isFinite(durationSec) || durationSec <= 0) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
-    const now = ctx.currentTime + delaySec;
-    const freq = midiToFrequency(midi);
+    const clampedMidi = Math.max(21, Math.min(108, midi));
+    const now = ctx.currentTime + Math.max(0, delaySec);
+    const freq = midiToFrequency(clampedMidi);
 
     const masterGain = ctx.createGain();
     const filter = ctx.createBiquadFilter();
@@ -56,6 +80,7 @@ class MusicAudioEngine {
 
     filter.connect(masterGain);
     masterGain.connect(ctx.destination);
+    this.activeBusGains.push(masterGain);
 
     for (const p of partials) {
       const osc = ctx.createOscillator();
@@ -67,13 +92,20 @@ class MusicAudioEngine {
       oscGain.connect(filter);
       osc.start(now);
       osc.stop(now + durationSec + 0.18);
+      this.activeOscillators.push(osc);
+      osc.onended = () => {
+        this.activeOscillators = this.activeOscillators.filter((o) => o !== osc);
+        if (p.mult === 1) {
+          this.activeBusGains = this.activeBusGains.filter((g) => g !== masterGain);
+        }
+      };
     }
   }
 
   public playAudioPrompt(prompt: AudioPrompt): number {
     this.stopAll();
     const ctx = this.ensureContext();
-    if (!ctx) return 0;
+    if (!ctx || !Array.isArray(prompt.midiNotes) || prompt.midiNotes.length === 0) return 0;
 
     const { kind, midiNotes, playbackStyle, tempoBpm = 120 } = prompt;
     const stepSec = 60 / tempoBpm;

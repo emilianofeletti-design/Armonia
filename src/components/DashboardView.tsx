@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowRight, BookOpen, Headphones, Play, Sparkles } from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
-import { buildDailyStudyRecommendations } from '../shared/learningEngine';
+import { buildDailyStudyRecommendations, toLocalIsoDate } from '../shared/learningEngine';
 import type {
   PracticeMode,
   PracticeSessionRecord,
@@ -37,9 +37,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const topRec = recommendations[0];
   const topLesson = getLessonById(topRec.topicId);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = toLocalIsoDate(new Date());
   const todayQuestions = sessions
-    .filter((s) => s.completedAt.slice(0, 10) === todayIso)
+    .filter((s) => {
+      const d = new Date(s.completedAt);
+      return Number.isNaN(d.getTime()) ? s.completedAt.slice(0, 10) === todayIso : toLocalIsoDate(d) === todayIso;
+    })
     .reduce((acc, s) => acc + s.totalQuestions, 0);
   const dailyPct = Math.min(100, Math.round((todayQuestions / Math.max(1, profile.dailyGoalQuestions)) * 100));
 
@@ -48,13 +51,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const totalCorrect = masteryValues.reduce((acc, m) => acc + m.correctAnswers, 0);
   const avgAccuracy = totalAnswered > 0 ? Math.round((totalCorrect / totalAnswered) * 100) : 0;
 
-  const avgMs =
-    masteryValues.length > 0
-      ? Math.round(
-          masteryValues.reduce((acc, m) => acc + m.avgResponseMs, 0) /
-            Math.max(1, masteryValues.filter((m) => m.avgResponseMs > 0).length),
-        )
-      : 0;
+  const weightedMsSum = masteryValues.reduce(
+    (acc, m) => acc + (m.avgResponseMs > 0 ? m.avgResponseMs * m.questionsAnswered : 0),
+    0,
+  );
+  const weightedAnswered = masteryValues.reduce(
+    (acc, m) => acc + (m.avgResponseMs > 0 ? m.questionsAnswered : 0),
+    0,
+  );
+  const avgMs = weightedAnswered > 0 ? Math.round(weightedMsSum / weightedAnswered) : 0;
 
   return (
     <div className="space-y-8">

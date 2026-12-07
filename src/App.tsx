@@ -4,6 +4,7 @@ import { BarChart3, BookOpen, Compass, Headphones, SlidersHorizontal } from 'luc
 import type { PracticeMode, SessionAnalytics, SkillLevel, TopicId, UserProfile } from './shared/types';
 import { auth, signInWithGoogle, signOutUser } from './lib/firebase';
 import {
+  clearLocalSnapshotOnSignOut,
   flushOfflineSyncQueue,
   loadLocalSnapshot,
   persistStudyPlan,
@@ -149,16 +150,23 @@ function ArmoniaApp() {
   const handleSignOut = useCallback(async () => {
     await signOutUser();
     setFirebaseUser(null);
+    const resetStore = clearLocalSnapshotOnSignOut();
+    setStore(resetStore);
+    setPracticeLevel(resetStore.profile.skillLevel);
   }, []);
 
   const handleManualSync = useCallback(async () => {
     if (!firebaseUser) return;
-    await flushOfflineSyncQueue(storeRef.current.profile);
-    const refreshed = await syncWithFirestoreOnLogin(
-      firebaseUser.uid,
-      storeRef.current.profile.displayName,
-    );
-    setStore(refreshed);
+    try {
+      await flushOfflineSyncQueue(storeRef.current.profile);
+      const refreshed = await syncWithFirestoreOnLogin(
+        firebaseUser.uid,
+        storeRef.current.profile.displayName,
+      );
+      setStore(refreshed);
+    } catch {
+      setAuthError('Sincronizzazione rimandata: controlla la connessione e riprova tra poco.');
+    }
   }, [firebaseUser]);
 
   return (
@@ -261,6 +269,7 @@ function ArmoniaApp() {
             initialLevel={practiceLevel}
             autoStartSignal={autoStartSignal}
             masteryMap={store.masteryMap}
+            sessions={store.sessions}
             onSessionComplete={handleSessionComplete}
             onReturnDashboard={() => setActiveTab('dashboard')}
           />

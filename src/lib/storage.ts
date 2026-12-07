@@ -20,7 +20,7 @@ import type {
   TopicMastery,
   UserProfile,
 } from '../shared/types';
-import { updateTopicMasteryAfterSession } from '../shared/learningEngine';
+import { toLocalIsoDate, updateTopicMasteryAfterSession } from '../shared/learningEngine';
 import { OperationType, auth, db, handleFirestoreError } from './firebase';
 
 const LOCAL_PROFILE_KEY = 'armonia_profile_v1';
@@ -56,20 +56,85 @@ export function createDefaultProfile(uid = 'local-guest', displayName = 'Student
 function safeParse<T>(raw: string | null, fallback: T): T {
   if (!raw) return fallback;
   try {
-    return JSON.parse(raw) as T;
+    const parsed = JSON.parse(raw) as T;
+    return parsed ?? fallback;
   } catch {
     return fallback;
   }
 }
 
+function sanitizeFocusTopics(topics: unknown): TopicId[] {
+  if (!Array.isArray(topics)) return ['notazione', 'scala-cromatica', 'scale-maggiori'];
+  const valid = new Set(TOPIC_ORDER);
+  const cleaned = Array.from(new Set(topics.filter((t): t is TopicId => typeof t === 'string' && valid.has(t as TopicId)))).slice(0, 10);
+  return cleaned.length > 0 ? cleaned : ['notazione'];
+}
+
+function sanitizeReminderDays(days: unknown): number[] {
+  if (!Array.isArray(days)) return [1, 2, 3, 4, 5];
+  return Array.from(new Set(days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6))).slice(0, 7);
+}
+
+function sanitizeReminderTime(time: unknown): string {
+  return typeof time === 'string' && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time) ? time : '19:00';
+}
+
+function sanitizeSkillLevel(level: unknown): SkillLevel {
+  return level === 'beginner' || level === 'intermediate' || level === 'advanced' ? level : 'beginner';
+}
+
+function normalizeProfile(raw: unknown): UserProfile {
+  const def = createDefaultProfile();
+  if (!raw || typeof raw !== 'object') return def;
+  const r = raw as Partial<UserProfile>;
+  return {
+    uid: typeof r.uid === 'string' && r.uid.trim() ? r.uid.slice(0, 128) : def.uid,
+    displayName: typeof r.displayName === 'string' && r.displayName.trim() ? r.displayName.slice(0, 80) : def.displayName,
+    skillLevel: sanitizeSkillLevel(r.skillLevel),
+    dailyGoalMinutes:
+      typeof r.dailyGoalMinutes === 'number' && Number.isFinite(r.dailyGoalMinutes)
+        ? Math.min(120, Math.max(5, Math.round(r.dailyGoalMinutes)))
+        : def.dailyGoalMinutes,
+    dailyGoalQuestions:
+      typeof r.dailyGoalQuestions === 'number' && Number.isFinite(r.dailyGoalQuestions)
+        ? Math.min(100, Math.max(5, Math.round(r.dailyGoalQuestions)))
+        : def.dailyGoalQuestions,
+    focusTopics: sanitizeFocusTopics(r.focusTopics),
+    reminderEnabled: Boolean(r.reminderEnabled),
+    reminderTime: sanitizeReminderTime(r.reminderTime),
+    reminderDays: sanitizeReminderDays(r.reminderDays),
+    totalXp:
+      typeof r.totalXp === 'number' && Number.isFinite(r.totalXp)
+        ? Math.min(10000000, Math.max(0, Math.round(r.totalXp)))
+        : 0,
+    currentStreak:
+      typeof r.currentStreak === 'number' && Number.isFinite(r.currentStreak)
+        ? Math.min(10000, Math.max(0, Math.round(r.currentStreak)))
+        : 0,
+    longestStreak:
+      typeof r.longestStreak === 'number' && Number.isFinite(r.longestStreak)
+        ? Math.min(10000, Math.max(0, Math.round(r.longestStreak)))
+        : 0,
+    lastPracticeDate: typeof r.lastPracticeDate === 'string' ? r.lastPracticeDate.slice(0, 10) : '',
+  };
+}
+
 export function loadLocalSnapshot(): LocalStoreSnapshot {
-  const profile = safeParse<UserProfile>(localStorage.getItem(LOCAL_PROFILE_KEY), createDefaultProfile());
-  const masteryMap = safeParse<Partial<Record<TopicId, TopicMastery>>>(
-    localStorage.getItem(LOCAL_MASTERY_KEY),
-    {},
-  );
-  const sessions = safeParse<PracticeSessionRecord[]>(localStorage.getItem(LOCAL_SESSIONS_KEY), []);
-  const queue = safeParse<unknown[]>(localStorage.getItem(LOCAL_SYNC_QUEUE_KEY), []);
+  const rawProfile = safeParse<unknown>(localStorage.getItem(LOCAL_PROFILE_KEY), null);
+  const profile = normalizeProfile(rawProfile);
+
+  const rawMastery = safeParse<unknown>(localStorage.getItem(LOCAL_MASTERY_KEY), {});
+  const masteryMap: Partial<Record<TopicId, TopicMastery>> =
+    rawMastery && typeof rawMastery === 'object' && !Array.isArray(rawMastery)
+      ? (rawMastery as Partial<Record<TopicId, TopicMastery>>)
+      : {};
+
+  const rawSessions = safeParse<unknown>(localStorage.getItem(LOCAL_SESSIONS_KEY), []);
+  const sessions = Array.isArray(rawSessions) ? (rawSessions as PracticeSessionRecord[]) : [];
+
+  const rawQueue = safeParse<unknown>(localStorage.getItem(LOCAL_SYNC_QUEUE_KEY), []);
+  const queue = Array.isArray(rawQueue) ? rawQueue : [];
+
   return { profile, masteryMap, sessions, pendingSyncCount: queue.length };
 }
 
@@ -83,8 +148,25 @@ export function saveLocalSnapshot(
   localStorage.setItem(LOCAL_SESSIONS_KEY, JSON.stringify(sessions.slice(0, 80)));
 }
 
+export function clearLocalSnapshotOnSignOut(): LocalStoreSnapshot {
+  const fresh = createDefaultProfile();
+  saveLocalSnapshot(fresh, {}, []);
+  localStorage.setItem(LOCAL_SYNC_QUEUE_KEY, JSON.stringify([]));
+  return {
+    profile: fresh,
+    masteryMap: {},
+    sessions: [],
+    pendingSyncCount: 0,
+  };
+}
+
 function getTodayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  return toLocalIsoDate(new Date());
+}
+
+function getYesterdayIsoDate(): string {
+  const now = new Date();
+  return toLocalIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
 }
 
 function computeUpdatedStreak(
@@ -100,7 +182,7 @@ function computeUpdatedStreak(
       lastPracticeDate: today,
     };
   }
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const yesterday = getYesterdayIsoDate();
   const nextStreak = lastPracticeDate === yesterday ? currentStreak + 1 : 1;
   return {
     currentStreak: nextStreak,
@@ -109,31 +191,40 @@ function computeUpdatedStreak(
   };
 }
 
-function sanitizeFocusTopics(topics: TopicId[]): TopicId[] {
-  const valid = new Set(TOPIC_ORDER);
-  return Array.from(new Set(topics.filter((t) => valid.has(t)))).slice(0, 10);
+function isFirestorePermissionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code) : '';
+  const msg = error instanceof Error ? error.message : String(error);
+  return code === 'permission-denied' || msg.includes('Missing or insufficient permissions');
 }
 
-function sanitizeReminderDays(days: number[]): number[] {
-  return Array.from(new Set(days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))).slice(0, 7);
-}
-
-function sanitizeReminderTime(time: string): string {
-  return /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(time) ? time : '19:00';
-}
-
-function sanitizeSkillLevel(level: SkillLevel): SkillLevel {
-  return ['beginner', 'intermediate', 'advanced'].includes(level) ? level : 'beginner';
+function isFirestoreNotFoundError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code) : '';
+  const msg = error instanceof Error ? error.message : String(error);
+  return code === 'not-found' || msg.includes('No document to update');
 }
 
 /**
  * Ensures the parent /users/{uid} document exists in Firestore and loads cloud progress.
+ * Isolates caches cleanly when switching between accounts.
  */
 export async function syncWithFirestoreOnLogin(
   uid: string,
   displayName: string,
 ): Promise<LocalStoreSnapshot> {
-  const local = loadLocalSnapshot();
+  const rawLocal = loadLocalSnapshot();
+  // Only carry over unauthenticated guest progress or same-UID local cache
+  const canMergeLocal = rawLocal.profile.uid === 'local-guest' || rawLocal.profile.uid === uid;
+  const local: LocalStoreSnapshot = canMergeLocal
+    ? rawLocal
+    : {
+        profile: createDefaultProfile(uid, displayName),
+        masteryMap: {},
+        sessions: [],
+        pendingSyncCount: 0,
+      };
+
   const userPath = `users/${uid}`;
   const userRef = doc(db, 'users', uid);
 
@@ -150,13 +241,13 @@ export async function syncWithFirestoreOnLogin(
       mergedProfile = {
         uid,
         displayName: String(data.displayName || mergedProfile.displayName).slice(0, 80),
-        skillLevel: sanitizeSkillLevel(data.skillLevel as SkillLevel),
+        skillLevel: sanitizeSkillLevel(data.skillLevel),
         dailyGoalMinutes: Number(data.dailyGoalMinutes || 15),
         dailyGoalQuestions: Number(data.dailyGoalQuestions || 12),
-        focusTopics: sanitizeFocusTopics((data.focusTopics as TopicId[]) || mergedProfile.focusTopics),
+        focusTopics: sanitizeFocusTopics(data.focusTopics ?? mergedProfile.focusTopics),
         reminderEnabled: Boolean(data.reminderEnabled),
-        reminderTime: sanitizeReminderTime(String(data.reminderTime || '19:00')),
-        reminderDays: sanitizeReminderDays((data.reminderDays as number[]) || [1, 2, 3, 4, 5]),
+        reminderTime: sanitizeReminderTime(data.reminderTime),
+        reminderDays: sanitizeReminderDays(data.reminderDays),
         totalXp: Math.max(Number(data.totalXp || 0), local.profile.totalXp),
         currentStreak: Math.max(Number(data.currentStreak || 0), local.profile.currentStreak),
         longestStreak: Math.max(Number(data.longestStreak || 0), local.profile.longestStreak),
@@ -182,7 +273,12 @@ export async function syncWithFirestoreOnLogin(
       });
     }
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, userPath);
+    if (isFirestorePermissionError(error)) {
+      handleFirestoreError(error, OperationType.WRITE, userPath);
+    }
+    // Transient offline/network error: keep local snapshot seamlessly
+    saveLocalSnapshot(mergedProfile, local.masteryMap, local.sessions);
+    return { ...local, profile: mergedProfile };
   }
 
   // Load topicMastery subcollection (bounded + scoped by userId to satisfy rules)
@@ -211,7 +307,9 @@ export async function syncWithFirestoreOnLogin(
       };
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, masteryPath);
+    if (isFirestorePermissionError(error)) {
+      handleFirestoreError(error, OperationType.LIST, masteryPath);
+    }
   }
 
   // Load recent practice sessions (bounded limit 40)
@@ -254,14 +352,18 @@ export async function syncWithFirestoreOnLogin(
       sessions = cloudSessions;
     }
   } catch (error) {
-    // If composite index is still building or offline, keep local sessions gracefully
-    if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
+    if (isFirestorePermissionError(error)) {
       handleFirestoreError(error, OperationType.LIST, sessionsPath);
     }
   }
 
   saveLocalSnapshot(mergedProfile, masteryMap, sessions);
-  return { profile: mergedProfile, masteryMap, sessions, pendingSyncCount: 0 };
+  return {
+    profile: mergedProfile,
+    masteryMap,
+    sessions,
+    pendingSyncCount: rawLocal.pendingSyncCount,
+  };
 }
 
 export async function persistStudyPlan(
@@ -308,7 +410,34 @@ export async function persistStudyPlan(
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, userPath);
+      if (isFirestoreNotFoundError(error)) {
+        try {
+          await setDoc(doc(db, 'users', user.uid), {
+            uid: user.uid,
+            displayName: updatedProfile.displayName,
+            skillLevel: updatedProfile.skillLevel,
+            dailyGoalMinutes: updatedProfile.dailyGoalMinutes,
+            dailyGoalQuestions: updatedProfile.dailyGoalQuestions,
+            focusTopics: updatedProfile.focusTopics,
+            reminderEnabled: updatedProfile.reminderEnabled,
+            reminderTime: updatedProfile.reminderTime,
+            reminderDays: updatedProfile.reminderDays,
+            totalXp: Math.max(0, Math.round(updatedProfile.totalXp)),
+            currentStreak: Math.max(0, Math.round(updatedProfile.currentStreak)),
+            longestStreak: Math.max(0, Math.round(updatedProfile.longestStreak)),
+            lastPracticeDate: updatedProfile.lastPracticeDate,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (createError) {
+          if (isFirestorePermissionError(createError)) {
+            handleFirestoreError(createError, OperationType.WRITE, userPath);
+          }
+        }
+      } else if (isFirestorePermissionError(error)) {
+        handleFirestoreError(error, OperationType.UPDATE, userPath);
+      }
+      // Transient offline failure: local preferences remain saved safely
     }
   }
 
@@ -376,25 +505,32 @@ export async function recordCompletedSession(
   saveLocalSnapshot(nextProfile, nextMasteryMap, nextSessions);
 
   if (user && navigator.onLine) {
-    await writeSessionBundleToFirestore(user.uid, sessionId, analytics, nextMastery, nextProfile);
-    return {
-      profile: nextProfile,
-      masteryMap: nextMasteryMap,
-      sessions: nextSessions,
-      pendingSyncCount: current.pendingSyncCount,
-    };
+    try {
+      await writeSessionBundleToFirestore(user.uid, sessionId, analytics, nextMastery, nextProfile);
+      return {
+        profile: nextProfile,
+        masteryMap: nextMasteryMap,
+        sessions: nextSessions,
+        pendingSyncCount: current.pendingSyncCount,
+      };
+    } catch (error) {
+      if (isFirestorePermissionError(error)) {
+        throw error;
+      }
+      // Transient network error while online: fall through to local offline queue
+    }
   }
 
   // Queue for offline sync when connectivity returns
   const queue = safeParse<PendingSyncItem[]>(localStorage.getItem(LOCAL_SYNC_QUEUE_KEY), []);
-  queue.push({ sessionId, analytics, mastery: nextMastery });
-  localStorage.setItem(LOCAL_SYNC_QUEUE_KEY, JSON.stringify(queue.slice(-30)));
+  const nextQueue = Array.isArray(queue) ? [...queue, { sessionId, analytics, mastery: nextMastery }].slice(-30) : [];
+  localStorage.setItem(LOCAL_SYNC_QUEUE_KEY, JSON.stringify(nextQueue));
 
   return {
     profile: nextProfile,
     masteryMap: nextMasteryMap,
     sessions: nextSessions,
-    pendingSyncCount: queue.length,
+    pendingSyncCount: nextQueue.length,
   };
 }
 
@@ -405,7 +541,7 @@ async function writeSessionBundleToFirestore(
   mastery: TopicMastery,
   profile: UserProfile,
 ): Promise<void> {
-  // 1. Update user progress counters
+  // 1. Update user progress counters (or create user doc if missing)
   const userPath = `users/${uid}`;
   try {
     await updateDoc(doc(db, 'users', uid), {
@@ -416,7 +552,29 @@ async function writeSessionBundleToFirestore(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, userPath);
+    if (isFirestoreNotFoundError(error)) {
+      await setDoc(doc(db, 'users', uid), {
+        uid,
+        displayName: profile.displayName.slice(0, 80) || 'Studente',
+        skillLevel: sanitizeSkillLevel(profile.skillLevel),
+        dailyGoalMinutes: Math.min(120, Math.max(5, Math.round(profile.dailyGoalMinutes))),
+        dailyGoalQuestions: Math.min(100, Math.max(5, Math.round(profile.dailyGoalQuestions))),
+        focusTopics: sanitizeFocusTopics(profile.focusTopics),
+        reminderEnabled: Boolean(profile.reminderEnabled),
+        reminderTime: sanitizeReminderTime(profile.reminderTime),
+        reminderDays: sanitizeReminderDays(profile.reminderDays),
+        totalXp: Math.min(10000000, Math.max(0, Math.round(profile.totalXp))),
+        currentStreak: Math.min(10000, Math.max(0, Math.round(profile.currentStreak))),
+        longestStreak: Math.min(10000, Math.max(0, Math.round(profile.longestStreak))),
+        lastPracticeDate: profile.lastPracticeDate.slice(0, 10),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else if (isFirestorePermissionError(error)) {
+      handleFirestoreError(error, OperationType.UPDATE, userPath);
+    } else {
+      throw error;
+    }
   }
 
   // 2. Upsert topic mastery
@@ -439,7 +597,10 @@ async function writeSessionBundleToFirestore(
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, masteryPath);
+    if (isFirestorePermissionError(error)) {
+      handleFirestoreError(error, OperationType.WRITE, masteryPath);
+    }
+    throw error;
   }
 
   // 3. Create immutable session document
@@ -462,7 +623,10 @@ async function writeSessionBundleToFirestore(
       completedAt: serverTimestamp(),
     });
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, sessionPath);
+    if (isFirestorePermissionError(error)) {
+      handleFirestoreError(error, OperationType.CREATE, sessionPath);
+    }
+    throw error;
   }
 }
 
@@ -471,20 +635,31 @@ export async function flushOfflineSyncQueue(profile: UserProfile): Promise<numbe
   if (!user || !navigator.onLine) return 0;
 
   const queue = safeParse<PendingSyncItem[]>(localStorage.getItem(LOCAL_SYNC_QUEUE_KEY), []);
-  if (queue.length === 0) return 0;
+  if (!Array.isArray(queue) || queue.length === 0) return 0;
 
   let synced = 0;
-  for (const item of queue) {
-    await writeSessionBundleToFirestore(
-      user.uid,
-      item.sessionId,
-      item.analytics,
-      { ...item.mastery, userId: user.uid },
-      { ...profile, uid: user.uid },
-    );
-    synced += 1;
+  const remaining: PendingSyncItem[] = [];
+
+  for (let i = 0; i < queue.length; i++) {
+    const item = queue[i];
+    try {
+      await writeSessionBundleToFirestore(
+        user.uid,
+        item.sessionId,
+        item.analytics,
+        { ...item.mastery, userId: user.uid },
+        { ...profile, uid: user.uid },
+      );
+      synced += 1;
+    } catch (error) {
+      if (isFirestorePermissionError(error)) {
+        throw error;
+      }
+      remaining.push(...queue.slice(i));
+      break;
+    }
   }
 
-  localStorage.setItem(LOCAL_SYNC_QUEUE_KEY, JSON.stringify([]));
+  localStorage.setItem(LOCAL_SYNC_QUEUE_KEY, JSON.stringify(remaining));
   return synced;
 }

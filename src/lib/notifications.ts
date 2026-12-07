@@ -1,3 +1,4 @@
+import { toLocalIsoDate } from '../shared/learningEngine';
 export type NotificationPermissionState = NotificationPermission | 'unsupported';
 
 export function getNotificationPermission(): NotificationPermissionState {
@@ -75,7 +76,7 @@ export function startDailyReminderWatcher(
     const hh = String(now.getHours()).padStart(2, '0');
     const mm = String(now.getMinutes()).padStart(2, '0');
     const currentHm = `${hh}:${mm}`;
-    const todayStamp = `${now.toISOString().slice(0, 10)}_${currentHm}`;
+    const todayStamp = `${toLocalIsoDate(now)}_${currentHm}`;
 
     if (currentHm === cfg.time && localStorage.getItem(LAST_FIRED_KEY) !== todayStamp) {
       localStorage.setItem(LAST_FIRED_KEY, todayStamp);

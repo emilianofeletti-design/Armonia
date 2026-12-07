@@ -52,12 +52,14 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 const m = masteryMap[lesson.id];
                 const quizPct = m?.quizMastery ?? 0;
                 const earPct = m?.earMastery ?? 0;
-                const nextReview = m?.nextReviewAt
-                  ? new Date(m.nextReviewAt).toLocaleDateString('it-IT', {
-                      day: '2-digit',
-                      month: 'short',
-                    })
-                  : 'Oggi';
+                const reviewDate = m?.nextReviewAt ? new Date(m.nextReviewAt) : null;
+                const nextReview =
+                  !reviewDate || Number.isNaN(reviewDate.getTime()) || reviewDate.getTime() <= Date.now()
+                    ? 'Oggi'
+                    : reviewDate.toLocaleDateString('it-IT', {
+                        day: '2-digit',
+                        month: 'short',
+                      });
 
                 return (
                   <tr key={lesson.id} className="hover:bg-[#FAFBFD]">

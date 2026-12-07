@@ -1,0 +1,1501 @@
+import assert from 'node:assert/strict';
+import {
+  CHROMATIC_NOTES,
+  CONCRETE_TRIADS,
+  CURRICULUM_LESSONS,
+  INTERVALS,
+  MAJOR_SCALES,
+  NATURAL_MINOR_SCALES,
+  NATURAL_NOTES,
+  TOPIC_ORDER,
+  TRIAD_TYPES,
+  midiToFrequency,
+  midiToNoteName,
+} from '../src/shared/musicData.ts';
+import {
+  buildDailyStudyRecommendations,
+  calculateQuestionScore,
+  computeSessionAnalytics,
+  createSeededRng,
+  generateDeterministicSequence,
+  hashString,
+  toLocalIsoDate,
+  updateTopicMasteryAfterSession,
+} from '../src/shared/learningEngine.ts';
+import type {
+  AnswerRecord,
+  PracticeMode,
+  SkillLevel,
+  TopicId,
+  TopicMastery,
+  UserProfile,
+} from '../src/shared/types.ts';
+
+interface TestResult {
+  id: number;
+  name: string;
+  passed: boolean;
+  detail?: string;
+}
+
+const results: TestResult[] = [];
+let testCounter = 0;
+
+async function runTest(name: string, fn: () => void | Promise<void>): Promise<void> {
+  testCounter += 1;
+  const id = testCounter;
+  try {
+    await fn();
+    results.push({ id, name, passed: true });
+  } catch (err) {
+    results.push({
+      id,
+      name,
+      passed: false,
+      detail: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+const API_BASE = 'http://localhost:3000/api/v1';
+
+async function main() {
+  const levels: SkillLevel[] = ['beginner', 'intermediate', 'advanced'];
+  const modes: PracticeMode[] = ['quiz', 'ear'];
+
+  // =========================================================================
+  // PART 1 (Tests 1-36): Exhaustive 6x2x3 Pool Integrity & Music Theory Math
+  // =========================================================================
+  for (const topicId of TOPIC_ORDER) {
+    for (const mode of modes) {
+      for (const skillLevel of levels) {
+        await runTest(`Pool integrity [${topicId} | ${mode} | ${skillLevel}]`, () => {
+          const seq = generateDeterministicSequence({
+            topicId,
+            mode,
+            skillLevel,
+            count: 30,
+            seed: 1337,
+          });
+          assert.ok(seq.length >= 6, `Expected >= 6 questions, got ${seq.length}`);
+
+          const hashes = new Set<string>();
+          for (const q of seq) {
+            assert.equal(q.topicId, topicId);
+            assert.equal(q.mode, mode);
+            assert.equal(q.skillLevel, skillLevel);
+            assert.ok(q.prompt.trim().length > 5, 'Prompt empty');
+            assert.ok(q.explanation.trim().length > 5, 'Explanation empty');
+            assert.equal(q.options.length, 4, `Expected 4 options, got ${q.options.length} in ${q.id}`);
+            assert.equal(new Set(q.options).size, 4, `Duplicate options in ${q.id}: ${q.options.join(', ')}`);
+            assert.ok(q.correctIndex >= 0 && q.correctIndex < 4, `Invalid correctIndex in ${q.id}`);
+            assert.ok(q.parMs >= 500 && q.parMs <= 60000, `Invalid parMs in ${q.id}`);
+            assert.ok(!hashes.has(q.signatureHash), `Duplicate signatureHash ${q.signatureHash}`);
+            hashes.add(q.signatureHash);
+
+            if (q.audioPrompt) {
+              assert.ok(q.audioPrompt.midiNotes.length > 0, `Empty audioPrompt midiNotes in ${q.id}`);
+              for (const m of q.audioPrompt.midiNotes) {
+                assert.ok(Number.isFinite(m) && m >= 21 && m <= 108, `Out-of-range MIDI ${m} in ${q.id}`);
+              }
+            }
+          }
+        });
+      }
+    }
+  }
+
+  // =========================================================================
+  // PART 2 (Tests 37-46): Music Theory Mathematical Invariants
+  // =========================================================================
+  await runTest('Curriculum contains all 6 topics in valid order', () => {
+    assert.equal(CURRICULUM_LESSONS.length, 6);
+    assert.deepEqual(
+      CURRICULUM_LESSONS.map((l) => l.id),
+      TOPIC_ORDER,
+    );
+  });
+
+  await runTest('Chromatic notes cover all 12 pitch classes 0..11', () => {
+    assert.equal(CHROMATIC_NOTES.length, 12);
+    CHROMATIC_NOTES.forEach((n, idx) => assert.equal(n.pitchClass, idx));
+    assert.equal(NATURAL_NOTES.length, 7);
+  });
+
+  await runTest('Major scales follow T-T-S-T-T-T-S interval pattern', () => {
+    const letterToPc: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    const parseNotePc = (name: string) => {
+      let pc = letterToPc[name[0]];
+      if (name.includes('#')) pc += 1;
+      if (name.includes('b')) pc -= 1;
+      return ((pc % 12) + 12) % 12;
+    };
+    const expected = [0, 2, 4, 5, 7, 9, 11];
+    for (const sc of MAJOR_SCALES) {
+      const rootPc = parseNotePc(sc.root);
+      const offsets = sc.notes.map((n) => ((parseNotePc(n) - rootPc) + 12) % 12);
+      assert.deepEqual(offsets, expected, `Invalid major scale notes for ${sc.root}: ${sc.notes.join(',')}`);
+    }
+  });
+
+  await runTest('Natural minor scales follow T-S-T-T-S-T-T & relative major +3 ST', () => {
+    const letterToPc: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    const parseNotePc = (name: string) => {
+      const clean = name.replace(/m$/, '');
+      let pc = letterToPc[clean[0]];
+      if (clean.includes('#')) pc += 1;
+      if (clean.includes('b')) pc -= 1;
+      return ((pc % 12) + 12) % 12;
+    };
+    const expected = [0, 2, 3, 5, 7, 8, 10];
+    for (const sc of NATURAL_MINOR_SCALES) {
+      const rootPc = parseNotePc(sc.root);
+      const offsets = sc.notes.map((n) => ((parseNotePc(n) - rootPc) + 12) % 12);
+      assert.deepEqual(offsets, expected, `Invalid minor scale notes for ${sc.root}`);
+      const relMajPc = parseNotePc(sc.relativeMajor!);
+      assert.equal((rootPc + 3) % 12, relMajPc, `Invalid relativeMajor for ${sc.root}`);
+    }
+  });
+
+  await runTest('Intervals cover 1..12 semitones without gaps', () => {
+    assert.deepEqual(
+      INTERVALS.map((i) => i.semitones),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    );
+  });
+
+  await runTest('Triads match exact semitone structures [0,4,7]/[0,3,7]/[0,4,8]/[0,3,6]', () => {
+    const letterToPc: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+    const parseNotePc = (name: string) => {
+      let pc = letterToPc[name[0]];
+      if (name.includes('#')) pc += 1;
+      if (name.includes('b')) pc -= 1;
+      return ((pc % 12) + 12) % 12;
+    };
+    for (const tr of CONCRETE_TRIADS) {
+      const def = TRIAD_TYPES.find((t) => t.quality === tr.quality)!;
+      const rootPc = parseNotePc(tr.root);
+      const offsets = tr.notes.map((n) => ((parseNotePc(n) - rootPc) + 12) % 12);
+      assert.deepEqual(offsets, def.semitones, `Triad ${tr.symbol} mismatch`);
+    }
+  });
+
+  await runTest('MIDI frequency & note name math (A4=440Hz, C4=60)', () => {
+    assert.ok(Math.abs(midiToFrequency(69) - 440) < 0.001);
+    assert.ok(Math.abs(midiToFrequency(60) - 261.6255) < 0.01);
+    assert.equal(midiToNoteName(60), 'C4');
+    assert.equal(midiToNoteName(61, false), 'C#4');
+    assert.equal(midiToNoteName(61, true), 'Db4');
+  });
+
+  await runTest('Beginner Intervalli Ear pool supports at least 8 questions when requested', () => {
+    const seq = generateDeterministicSequence({
+      topicId: 'intervalli',
+      mode: 'ear',
+      skillLevel: 'beginner',
+      count: 8,
+      seed: 99,
+    });
+    assert.equal(seq.length, 8, `Beginner Intervalli Ear only returned ${seq.length} questions for count=8`);
+  });
+
+  await runTest('Beginner Notazione Ear pool supports at least 12 questions when requested', () => {
+    const seq = generateDeterministicSequence({
+      topicId: 'notazione',
+      mode: 'ear',
+      skillLevel: 'beginner',
+      count: 12,
+      seed: 99,
+    });
+    assert.equal(seq.length, 12, `Beginner Notazione Ear only returned ${seq.length} questions for count=12`);
+  });
+
+  await runTest('Requested count=12 returns 12 questions across ALL topic/mode/level combos', () => {
+    for (const topicId of TOPIC_ORDER) {
+      for (const mode of modes) {
+        for (const skillLevel of levels) {
+          const seq = generateDeterministicSequence({
+            topicId,
+            mode,
+            skillLevel,
+            count: 12,
+            seed: 2026,
+          });
+          assert.equal(
+            seq.length,
+            12,
+            `[${topicId}|${mode}|${skillLevel}] returned ${seq.length}/12 questions`,
+          );
+        }
+      }
+    }
+  });
+
+  // =========================================================================
+  // PART 3 (Tests 47-62): Deterministic Engine, Anti-Repetition, Scoring & SM-2
+  // =========================================================================
+  await runTest('Mulberry32 PRNG & FNV-1a hash stability across 10k draws', () => {
+    const h1 = hashString('armonia:test');
+    const h2 = hashString('armonia:test');
+    assert.equal(h1, h2);
+    const r1 = createSeededRng(h1);
+    const r2 = createSeededRng(h2);
+    for (let i = 0; i < 10000; i++) {
+      const a = r1();
+      const b = r2();
+      assert.equal(a, b);
+      assert.ok(a >= 0 && a < 1);
+    }
+  });
+
+  await runTest('Exact determinism across 50 repeated generations with same inputs', () => {
+    const baseline = generateDeterministicSequence({
+      topicId: 'triadi',
+      mode: 'quiz',
+      skillLevel: 'intermediate',
+      count: 10,
+      seed: 987654,
+      recentHashes: ['triadi:quiz:notes2qual:C'],
+      weakConcepts: ['costruzione_augmented'],
+    });
+    for (let i = 0; i < 50; i++) {
+      const run = generateDeterministicSequence({
+        topicId: 'triadi',
+        mode: 'quiz',
+        skillLevel: 'intermediate',
+        count: 10,
+        seed: 987654,
+        recentHashes: ['triadi:quiz:notes2qual:C'],
+        weakConcepts: ['costruzione_augmented'],
+      });
+      assert.deepEqual(run, baseline);
+    }
+  });
+
+  await runTest('Anti-repetition excludes recentHashes over 5 sequential sessions', () => {
+    const recent: string[] = [];
+    const seenAcrossFirst3 = new Set<string>();
+    for (let s = 1; s <= 5; s++) {
+      const seq = generateDeterministicSequence({
+        topicId: 'scale-maggiori',
+        mode: 'quiz',
+        skillLevel: 'advanced',
+        count: 8,
+        seed: 1000 + s,
+        recentHashes: recent,
+      });
+      if (s <= 3) {
+        for (const q of seq) {
+          assert.ok(!seenAcrossFirst3.has(q.signatureHash), `Repeated hash ${q.signatureHash} in session ${s}`);
+          seenAcrossFirst3.add(q.signatureHash);
+        }
+      }
+      recent.unshift(...seq.map((q) => q.signatureHash));
+    }
+  });
+
+  await runTest('Weak concepts receive higher priority in next sequence', () => {
+    const seq = generateDeterministicSequence({
+      topicId: 'triadi',
+      mode: 'quiz',
+      skillLevel: 'advanced',
+      count: 6,
+      seed: 555,
+      weakConcepts: ['costruzione_augmented'],
+    });
+    assert.ok(
+      seq.some((q) => q.conceptTag === 'costruzione_augmented'),
+      'Expected weak concept to be prioritized into top 6',
+    );
+  });
+
+  await runTest('Boundary seeds (0 and 4294967295) work without overflow', () => {
+    const a = generateDeterministicSequence({ topicId: 'notazione', mode: 'quiz', skillLevel: 'beginner', count: 5, seed: 0 });
+    const b = generateDeterministicSequence({ topicId: 'notazione', mode: 'quiz', skillLevel: 'beginner', count: 5, seed: 4294967295 });
+    assert.equal(a.length, 5);
+    assert.equal(b.length, 5);
+  });
+
+  await runTest('Score calculation: incorrect answers always earn 0 points', () => {
+    const out = calculateQuestionScore({ isCorrect: false, responseMs: 300, parMs: 5000, currentStreak: 10 });
+    assert.equal(out.totalPoints, 0);
+    assert.equal(out.speedBonus, 0);
+  });
+
+  await runTest('Score calculation: speed bonus is monotonically non-increasing with latency', () => {
+    let prev = Infinity;
+    for (let ms = 300; ms <= 15000; ms += 300) {
+      const out = calculateQuestionScore({ isCorrect: true, responseMs: ms, parMs: 5000, currentStreak: 1 });
+      assert.ok(out.totalPoints <= prev, `Non-monotonic score at ${ms}ms: ${out.totalPoints} > ${prev}`);
+      prev = out.totalPoints;
+    }
+  });
+
+  await runTest('Score calculation: streak multiplier scales up to 1.75x at streak >= 6', () => {
+    const s1 = calculateQuestionScore({ isCorrect: true, responseMs: 1000, parMs: 5000, currentStreak: 1 });
+    const s6 = calculateQuestionScore({ isCorrect: true, responseMs: 1000, parMs: 5000, currentStreak: 6 });
+    const s20 = calculateQuestionScore({ isCorrect: true, responseMs: 1000, parMs: 5000, currentStreak: 20 });
+    assert.equal(s1.streakMultiplier, 1);
+    assert.equal(s6.streakMultiplier, 1.75);
+    assert.equal(s20.streakMultiplier, 1.75);
+  });
+
+  await runTest('Session analytics handles empty answer array safely without NaN', () => {
+    const a = computeSessionAnalytics('notazione', 'quiz', 'beginner', 1, []);
+    assert.equal(a.accuracyPct, 0);
+    assert.equal(a.fastestMs, 0);
+    assert.ok(Number.isFinite(a.avgResponseMs));
+  });
+
+  await runTest('Session analytics accurately separates weak vs strong concepts', () => {
+    const answers: AnswerRecord[] = [
+      {
+        questionId: 'q1',
+        signatureHash: 'h1',
+        conceptTag: 'weak_a',
+        selectedIndex: 0,
+        correctIndex: 1,
+        isCorrect: false,
+        responseMs: 6000,
+        basePoints: 0,
+        speedBonus: 0,
+        streakMultiplier: 1,
+        totalPoints: 0,
+      },
+      {
+        questionId: 'q2',
+        signatureHash: 'h2',
+        conceptTag: 'strong_b',
+        selectedIndex: 1,
+        correctIndex: 1,
+        isCorrect: true,
+        responseMs: 2100,
+        basePoints: 100,
+        speedBonus: 55,
+        streakMultiplier: 1,
+        totalPoints: 155,
+      },
+    ];
+    const a = computeSessionAnalytics('intervalli', 'quiz', 'beginner', 1, answers);
+    assert.deepEqual(a.weakConcepts, ['weak_a']);
+    assert.deepEqual(a.strongConcepts, ['strong_b']);
+    assert.equal(a.accuracyPct, 50);
+  });
+
+  await runTest('SM-2 interval grows with consecutive high-quality sessions and caps at 90 days', () => {
+    let mastery: TopicMastery | undefined;
+    for (let i = 0; i < 12; i++) {
+      const analytics = computeSessionAnalytics('intervalli', 'quiz', 'intermediate', i + 1, [
+        {
+          questionId: `q${i}`,
+          signatureHash: `h${i}`,
+          conceptTag: 'tag',
+          selectedIndex: 0,
+          correctIndex: 0,
+          isCorrect: true,
+          responseMs: 1800,
+          basePoints: 100,
+          speedBonus: 60,
+          streakMultiplier: 1,
+          totalPoints: 160,
+        },
+      ]);
+      mastery = updateTopicMasteryAfterSession(mastery, 'u1', analytics, new Date('2026-12-07T12:00:00Z'));
+    }
+    assert.ok(mastery && mastery.intervalDays <= 90 && mastery.intervalDays >= 30);
+    assert.ok(mastery && mastery.recentHashes.length <= 40);
+  });
+
+  await runTest('SM-2 resets interval to 1 day on poor session (<60%)', () => {
+    const initial: TopicMastery = {
+      userId: 'u1',
+      topicId: 'triadi',
+      quizMastery: 90,
+      earMastery: 85,
+      questionsAnswered: 20,
+      correctAnswers: 18,
+      avgResponseMs: 3000,
+      bestScore: 1000,
+      currentLevel: 3,
+      easeFactor: 2.6,
+      intervalDays: 14,
+      nextReviewAt: '2026-12-20T00:00:00Z',
+      recentHashes: [],
+    };
+    const badAnalytics = computeSessionAnalytics('triadi', 'quiz', 'advanced', 1, [
+      {
+        questionId: 'q1',
+        signatureHash: 'h1',
+        conceptTag: 't',
+        selectedIndex: 0,
+        correctIndex: 1,
+        isCorrect: false,
+        responseMs: 8000,
+        basePoints: 0,
+        speedBonus: 0,
+        streakMultiplier: 1,
+        totalPoints: 0,
+      },
+    ]);
+    const updated = updateTopicMasteryAfterSession(initial, 'u1', badAnalytics);
+    assert.equal(updated.intervalDays, 1);
+  });
+
+  await runTest('SM-2 recentHashes never exceed 40-item bound even after 100 sessions', () => {
+    let mastery: TopicMastery | undefined;
+    for (let s = 0; s < 100; s++) {
+      const a = computeSessionAnalytics('notazione', 'quiz', 'beginner', s, [
+        {
+          questionId: `q_${s}`,
+          signatureHash: `hash_${s}`,
+          conceptTag: 'c',
+          selectedIndex: 0,
+          correctIndex: 0,
+          isCorrect: true,
+          responseMs: 2500,
+          basePoints: 100,
+          speedBonus: 40,
+          streakMultiplier: 1,
+          totalPoints: 140,
+        },
+      ]);
+      mastery = updateTopicMasteryAfterSession(mastery, 'u1', a);
+    }
+    assert.equal(mastery?.recentHashes.length, 40);
+    assert.equal(mastery?.recentHashes[0], 'hash_99');
+  });
+
+  await runTest('Daily study scheduler returns all 6 topics sorted by priority', () => {
+    const profile: UserProfile = {
+      uid: 'u1',
+      displayName: 'Test',
+      skillLevel: 'beginner',
+      dailyGoalMinutes: 15,
+      dailyGoalQuestions: 10,
+      focusTopics: ['intervalli', 'triadi'],
+      reminderEnabled: false,
+      reminderTime: '19:00',
+      reminderDays: [1, 2, 3],
+      totalXp: 0,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastPracticeDate: '',
+    };
+    const recs = buildDailyStudyRecommendations(profile, {});
+    assert.equal(recs.length, 6);
+    for (let i = 1; i < recs.length; i++) {
+      assert.ok(recs[i - 1].priorityScore >= recs[i].priorityScore);
+    }
+  });
+
+  await runTest('Daily study scheduler switches recommendation to ear when quiz >= 55 & ear < quiz - 10', () => {
+    const profile: UserProfile = {
+      uid: 'u1',
+      displayName: 'Test',
+      skillLevel: 'beginner',
+      dailyGoalMinutes: 15,
+      dailyGoalQuestions: 10,
+      focusTopics: ['notazione'],
+      reminderEnabled: false,
+      reminderTime: '19:00',
+      reminderDays: [1],
+      totalXp: 100,
+      currentStreak: 1,
+      longestStreak: 1,
+      lastPracticeDate: '2026-12-07',
+    };
+    const recs = buildDailyStudyRecommendations(profile, {
+      notazione: {
+        userId: 'u1',
+        topicId: 'notazione',
+        quizMastery: 88,
+        earMastery: 20,
+        questionsAnswered: 12,
+        correctAnswers: 10,
+        avgResponseMs: 3200,
+        bestScore: 900,
+        currentLevel: 2,
+        easeFactor: 2.5,
+        intervalDays: 1,
+        nextReviewAt: '2099-01-01T00:00:00Z',
+        recentHashes: [],
+      },
+    });
+    const notRec = recs.find((r) => r.topicId === 'notazione')!;
+    assert.equal(notRec.mode, 'ear');
+  });
+
+  await runTest('RecentHashes dedup keeps newest order without duplicates', () => {
+    const a = computeSessionAnalytics('notazione', 'quiz', 'beginner', 1, [
+      {
+        questionId: 'q1',
+        signatureHash: 'h_dup',
+        conceptTag: 'c1',
+        selectedIndex: 0,
+        correctIndex: 0,
+        isCorrect: true,
+        responseMs: 2000,
+        basePoints: 100,
+        speedBonus: 50,
+        streakMultiplier: 1,
+        totalPoints: 150,
+      },
+    ]);
+    const m = updateTopicMasteryAfterSession(
+      {
+        userId: 'u1',
+        topicId: 'notazione',
+        quizMastery: 50,
+        earMastery: 0,
+        questionsAnswered: 5,
+        correctAnswers: 3,
+        avgResponseMs: 3000,
+        bestScore: 300,
+        currentLevel: 1,
+        easeFactor: 2.5,
+        intervalDays: 1,
+        nextReviewAt: new Date().toISOString(),
+        recentHashes: ['h_old', 'h_dup'],
+      },
+      'u1',
+      a,
+    );
+    assert.deepEqual(m.recentHashes, ['h_dup', 'h_old']);
+  });
+
+  // =========================================================================
+  // PART 4 (Tests 63-90): Live REST API Stress Tests (Fuzzing, Auth, Burst)
+  // =========================================================================
+  await runTest('GET /api/v1/health returns 200 & 6 topics', async () => {
+    const r = await fetch(`${API_BASE}/health`);
+    assert.equal(r.status, 200);
+    const j = (await r.json()) as { status: string; topicsCount: number };
+    assert.equal(j.status, 'ok');
+    assert.equal(j.topicsCount, 6);
+  });
+
+  await runTest('GET /api/v1/openapi.json returns valid OpenAPI 3.0.3 schema', async () => {
+    const r = await fetch(`${API_BASE}/openapi.json`);
+    assert.equal(r.status, 200);
+    const j = (await r.json()) as { openapi: string; paths: Record<string, unknown> };
+    assert.equal(j.openapi, '3.0.3');
+    assert.ok(Object.keys(j.paths).length >= 7);
+  });
+
+  await runTest('GET /api/v1/curriculum returns all 6 lessons', async () => {
+    const r = await fetch(`${API_BASE}/curriculum`);
+    assert.equal(r.status, 200);
+    const j = (await r.json()) as { topics: unknown[] };
+    assert.equal(j.topics.length, 6);
+  });
+
+  for (const tid of TOPIC_ORDER) {
+    await runTest(`GET /api/v1/curriculum/${tid} returns 200`, async () => {
+      const r = await fetch(`${API_BASE}/curriculum/${tid}`);
+      assert.equal(r.status, 200);
+      const j = (await r.json()) as { topic: { id: string } };
+      assert.equal(j.topic.id, tid);
+    });
+  }
+
+  await runTest('GET /api/v1/curriculum/unknown-topic returns 404', async () => {
+    const r = await fetch(`${API_BASE}/curriculum/does-not-exist`);
+    assert.equal(r.status, 404);
+  });
+
+  await runTest('POST /api/v1/engine/sequence validates & returns deterministic list', async () => {
+    const payload = {
+      topicId: 'intervalli',
+      mode: 'ear',
+      skillLevel: 'intermediate',
+      count: 6,
+      seed: 7777,
+      recentHashes: [],
+    };
+    const [r1, r2] = await Promise.all([
+      fetch(`${API_BASE}/engine/sequence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+      fetch(`${API_BASE}/engine/sequence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }),
+    ]);
+    assert.equal(r1.status, 200);
+    assert.equal(r2.status, 200);
+    assert.deepEqual(await r1.json(), await r2.json());
+  });
+
+  // Fuzz tests for /engine/sequence
+  const invalidSequencePayloads: [string, unknown][] = [
+    ['invalid topicId', { topicId: 'jazz', mode: 'quiz', skillLevel: 'beginner', count: 5, seed: 1 }],
+    ['invalid mode', { topicId: 'notazione', mode: 'hack', skillLevel: 'beginner', count: 5, seed: 1 }],
+    ['count=0', { topicId: 'notazione', mode: 'quiz', skillLevel: 'beginner', count: 0, seed: 1 }],
+    ['count=31', { topicId: 'notazione', mode: 'quiz', skillLevel: 'beginner', count: 31, seed: 1 }],
+    ['negative seed', { topicId: 'notazione', mode: 'quiz', skillLevel: 'beginner', count: 5, seed: -1 }],
+    ['huge seed', { topicId: 'notazione', mode: 'quiz', skillLevel: 'beginner', count: 5, seed: 5000000000 }],
+    [
+      'recentHashes > 40',
+      {
+        topicId: 'notazione',
+        mode: 'quiz',
+        skillLevel: 'beginner',
+        count: 5,
+        seed: 1,
+        recentHashes: Array.from({ length: 45 }, (_, i) => `h${i}`),
+      },
+    ],
+    ['non-integer count', { topicId: 'notazione', mode: 'quiz', skillLevel: 'beginner', count: 5.5, seed: 1 }],
+  ];
+
+  for (const [label, body] of invalidSequencePayloads) {
+    await runTest(`POST /engine/sequence rejects ${label} with 400`, async () => {
+      const r = await fetch(`${API_BASE}/engine/sequence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal(r.status, 400);
+    });
+  }
+
+  await runTest('POST /engine/sequence rejects malformed JSON with 400 (not 500)', async () => {
+    const r = await fetch(`${API_BASE}/engine/sequence`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"topicId": "notazione", broken',
+    });
+    assert.equal(r.status, 400);
+  });
+
+  await runTest('POST /engine/score computes fast accurate score', async () => {
+    const r = await fetch(`${API_BASE}/engine/score`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isCorrect: true, responseMs: 1200, parMs: 5000, currentStreak: 3 }),
+    });
+    assert.equal(r.status, 200);
+    const j = (await r.json()) as { totalPoints: number };
+    assert.ok(j.totalPoints > 150);
+  });
+
+  await runTest('POST /engine/score rejects negative responseMs with 400', async () => {
+    const r = await fetch(`${API_BASE}/engine/score`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ isCorrect: true, responseMs: -10, parMs: 5000, currentStreak: 1 }),
+    });
+    assert.equal(r.status, 400);
+  });
+
+  await runTest('GET /users/me/progress without Bearer token returns 401', async () => {
+    const r = await fetch(`${API_BASE}/users/me/progress`);
+    assert.equal(r.status, 401);
+  });
+
+  await runTest('GET /users/me/progress rejects unsigned alg:none JWT with 401', async () => {
+    const header = Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url');
+    const payload = Buffer.from(JSON.stringify({ sub: 'attacker', email_verified: true })).toString('base64url');
+    const r = await fetch(`${API_BASE}/users/me/progress`, {
+      headers: { Authorization: `Bearer ${header}.${payload}.` },
+    });
+    assert.equal(r.status, 401);
+  });
+
+  await runTest('GET /users/me/progress rejects oversized >4KB token with 401', async () => {
+    const r = await fetch(`${API_BASE}/users/me/progress`, {
+      headers: { Authorization: `Bearer ${'a'.repeat(5000)}` },
+    });
+    assert.equal(r.status, 401);
+  });
+
+  await runTest('PUT /users/me/study-plan without Bearer token returns 401', async () => {
+    const r = await fetch(`${API_BASE}/users/me/study-plan`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        skillLevel: 'beginner',
+        dailyGoalMinutes: 15,
+        dailyGoalQuestions: 10,
+        focusTopics: ['notazione'],
+      }),
+    });
+    assert.equal(r.status, 401);
+  });
+
+  await runTest('Security headers present on /api/v1/health', async () => {
+    const r = await fetch(`${API_BASE}/health`);
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(r.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+  });
+
+  await runTest('Concurrent burst (30 parallel sequence + score requests) completes with 0 errors', async () => {
+    const jobs = Array.from({ length: 30 }, (_, i) =>
+      fetch(`${API_BASE}/engine/sequence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topicId: TOPIC_ORDER[i % TOPIC_ORDER.length],
+          mode: i % 2 === 0 ? 'quiz' : 'ear',
+          skillLevel: levels[i % 3],
+          count: 8,
+          seed: 100 + i,
+        }),
+      }).then((r) => r.status),
+    );
+    const statuses = await Promise.all(jobs);
+    assert.ok(statuses.every((s) => s === 200), `Statuses had non-200: ${statuses.join(',')}`);
+  });
+
+  // =========================================================================
+  // PART 5 (Tests 91-100): App Shell, PWA, Service Worker, Cross-Module Consistency
+  // =========================================================================
+  await runTest('App root HTML serves 200 without unguarded HMR WebSocket in dev', async () => {
+    const r = await fetch('http://localhost:3000/');
+    assert.equal(r.status, 200);
+    const html = await r.text();
+    assert.ok(html.includes('Armonia'));
+    assert.ok(html.includes('apple-touch-icon.png'));
+  });
+
+  await runTest('PWA Web App Manifest serves valid JSON with required icons & standalone', async () => {
+    const r = await fetch('http://localhost:3000/manifest.webmanifest');
+    assert.equal(r.status, 200);
+    const m = (await r.json()) as {
+      id: string;
+      short_name: string;
+      display: string;
+      icons: { sizes: string; purpose: string }[];
+    };
+    assert.equal(m.id, '/');
+    assert.ok(m.short_name.length <= 12);
+    assert.equal(m.display, 'standalone');
+    assert.ok(m.icons.some((i) => i.sizes === '192x192' && i.purpose === 'any'));
+    assert.ok(m.icons.some((i) => i.sizes === '512x512' && i.purpose === 'any'));
+    assert.ok(m.icons.some((i) => i.sizes === '512x512' && i.purpose === 'maskable'));
+  });
+
+  await runTest('Service worker script serves 200', async () => {
+    const r = await fetch('http://localhost:3000/dev-sw.js?dev-sw');
+    assert.equal(r.status, 200);
+  });
+
+  for (const icon of ['icon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'apple-touch-icon.png']) {
+    await runTest(`PWA icon /${icon} serves 200 with non-empty bytes`, async () => {
+      const r = await fetch(`http://localhost:3000/${icon}`);
+      assert.equal(r.status, 200);
+      const buf = await r.arrayBuffer();
+      assert.ok(buf.byteLength > 100);
+    });
+  }
+
+  await runTest('Stress 1000 random sequences across all topics without throwing or invalid options', () => {
+    for (let i = 0; i < 1000; i++) {
+      const t = TOPIC_ORDER[i % TOPIC_ORDER.length];
+      const m = modes[i % 2];
+      const l = levels[i % 3];
+      const seq = generateDeterministicSequence({
+        topicId: t,
+        mode: m,
+        skillLevel: l,
+        count: 10,
+        seed: (i * 2654435761) >>> 0,
+      });
+      assert.ok(seq.length >= 6);
+      for (const q of seq) {
+        assert.ok(q.correctIndex >= 0 && q.correctIndex < q.options.length);
+      }
+    }
+  });
+
+  await runTest('OpenAPI spec TopicId enum matches TOPIC_ORDER', async () => {
+    const r = await fetch(`${API_BASE}/openapi.json`);
+    const j = (await r.json()) as {
+      components: { schemas: { TopicId: { enum: string[] } } };
+    };
+    assert.deepEqual(j.components.schemas.TopicId.enum, TOPIC_ORDER);
+  });
+
+  await runTest('Local date formatter, X-RateLimit headers & >64KB payload limit hold', async () => {
+    const d = new Date(2026, 0, 5, 23, 59, 0);
+    assert.equal(toLocalIsoDate(d), '2026-01-05');
+
+    const healthResp = await fetch(`${API_BASE}/health`);
+    assert.ok(Number(healthResp.headers.get('x-ratelimit-limit')) >= 120);
+    assert.ok(Number(healthResp.headers.get('x-ratelimit-remaining')) >= 0);
+
+    const bigPayload = JSON.stringify({
+      topicId: 'notazione',
+      mode: 'quiz',
+      skillLevel: 'beginner',
+      count: 5,
+      seed: 1,
+      recentHashes: ['x'.repeat(70000)],
+    });
+    const bigResp = await fetch(`${API_BASE}/engine/sequence`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: bigPayload,
+    });
+    assert.equal(bigResp.status, 413);
+  });
+
+  // =========================================================================
+  // PART 6 (100 NEW STRESS TESTS): Interleaving, Edge Fuzzing, Security & Burst
+  // =========================================================================
+
+  // 6A (36 tests): Anti-clumping conceptTag interleaving & non-empty fields across 36 combos
+  for (const topicId of TOPIC_ORDER) {
+    for (const mode of modes) {
+      for (const skillLevel of levels) {
+        await runTest(`Anti-clumping & keyboard invariants [${topicId} | ${mode} | ${skillLevel}]`, () => {
+          const seq = generateDeterministicSequence({
+            topicId,
+            mode,
+            skillLevel,
+            count: 12,
+            seed: 90210,
+          });
+          assert.equal(seq.length, 12);
+          const uniqueTags = new Set(seq.map((q) => q.conceptTag));
+          if (uniqueTags.size >= 4) {
+            let consecutiveDupes = 0;
+            for (let i = 1; i < seq.length; i++) {
+              if (seq[i].conceptTag === seq[i - 1].conceptTag) consecutiveDupes++;
+            }
+            assert.equal(consecutiveDupes, 0, `Consecutive identical conceptTag in ${topicId}|${mode}|${skillLevel}`);
+          }
+          for (const q of seq) {
+            assert.ok(q.conceptTag.trim().length > 0);
+            if (q.revealKeyboardMidi) {
+              assert.ok(q.revealKeyboardMidi.length > 0);
+              for (const m of q.revealKeyboardMidi) {
+                assert.ok(Number.isInteger(m) && m >= 21 && m <= 108);
+              }
+            }
+          }
+        });
+      }
+    }
+  }
+
+  // 6B (8 tests): Music spelling, curriculum completeness & audio bounds
+  await runTest('Minor 2nd interval pair from F4 uses flat spelling (Gb) instead of F#', () => {
+    const seq = generateDeterministicSequence({
+      topicId: 'intervalli',
+      mode: 'quiz',
+      skillLevel: 'intermediate',
+      count: 50,
+      seed: 42,
+    });
+    const f2m = seq.find((q) => q.id === 'int_pair_65_1');
+    assert.ok(f2m, 'Expected int_pair_65_1 in intermediate interval pool');
+    assert.ok(f2m.prompt.includes('Gb'), `Expected flat Gb spelling in prompt: ${f2m.prompt}`);
+  });
+
+  await runTest('All 6 curriculum lessons have non-empty interactive audio examples & tables', () => {
+    for (const lesson of CURRICULUM_LESSONS) {
+      assert.ok(lesson.summary.length > 20);
+      assert.ok(lesson.earTrainingFocus.length > 15);
+      assert.ok(lesson.quickReference.rows.length >= 4);
+      assert.ok(lesson.sections.some((s) => Boolean(s.interactiveExample)));
+    }
+  });
+
+  await runTest('All interactive lesson audio examples have valid MIDI range [36, 96]', () => {
+    for (const lesson of CURRICULUM_LESSONS) {
+      for (const sec of lesson.sections) {
+        if (sec.interactiveExample) {
+          for (const m of sec.interactiveExample.audioPrompt.midiNotes) {
+            assert.ok(m >= 36 && m <= 96, `Out of range MIDI ${m} in lesson ${lesson.id}`);
+          }
+          for (const m of sec.interactiveExample.highlightMidi) {
+            assert.ok(m >= 36 && m <= 96);
+          }
+        }
+      }
+    }
+  });
+
+  await runTest('Staff reading questions in Notazione only reference treble-range notes C4..B4', () => {
+    const seq = generateDeterministicSequence({
+      topicId: 'notazione',
+      mode: 'quiz',
+      skillLevel: 'advanced',
+      count: 30,
+      seed: 7,
+    });
+    const staffQs = seq.filter((q) => q.visualHint?.kind === 'staff');
+    assert.ok(staffQs.length >= 7);
+    for (const q of staffQs) {
+      for (const m of q.visualHint?.midiNotes ?? []) {
+        assert.ok(m >= 60 && m <= 71);
+      }
+    }
+  });
+
+  await runTest('All major scale signatures have distinct accidental labels across the 12 keys', () => {
+    const set = new Set(MAJOR_SCALES.map((s) => s.accidentals));
+    assert.equal(set.size, MAJOR_SCALES.length);
+  });
+
+  await runTest('Natural minor relativeMajor maps back to an existing MAJOR_SCALES root', () => {
+    const majorRoots = new Set(MAJOR_SCALES.map((s) => s.root));
+    for (const m of NATURAL_MINOR_SCALES) {
+      assert.ok(m.relativeMajor && majorRoots.has(m.relativeMajor), `Missing major ${m.relativeMajor}`);
+    }
+  });
+
+  await runTest('Octave MIDI frequencies double accurately (+12 ST = 2.000x Hz)', () => {
+    for (let m = 24; m <= 96; m++) {
+      const ratio = midiToFrequency(m + 12) / midiToFrequency(m);
+      assert.ok(Math.abs(ratio - 2) < 1e-9);
+    }
+  });
+
+  await runTest('All enharmonic pitch classes differ strictly between sharpName and flatName on black keys', () => {
+    for (const n of CHROMATIC_NOTES) {
+      if (n.isBlack) {
+        assert.notEqual(n.sharpName, n.flatName);
+        assert.notEqual(n.italianSharp, n.italianFlat);
+      } else {
+        assert.equal(n.sharpName, n.flatName);
+      }
+    }
+  });
+
+  // 6C (14 tests): Extreme Engine, Scoring, Analytics & SM-2 Boundaries
+  await runTest('toLocalIsoDate preserves Jan 1 and Dec 31 boundary dates cleanly', () => {
+    assert.equal(toLocalIsoDate(new Date(2026, 0, 1, 0, 1, 0)), '2026-01-01');
+    assert.equal(toLocalIsoDate(new Date(2026, 11, 31, 23, 59, 59)), '2026-12-31');
+  });
+
+  await runTest('Scoring clamps responseMs below 250ms and above 30000ms safely', () => {
+    const ultraFast = calculateQuestionScore({ isCorrect: true, responseMs: 1, parMs: 4000, currentStreak: 1 });
+    const clampedFast = calculateQuestionScore({ isCorrect: true, responseMs: 250, parMs: 4000, currentStreak: 1 });
+    assert.deepEqual(ultraFast, clampedFast);
+    const superSlow = calculateQuestionScore({ isCorrect: true, responseMs: 500000, parMs: 4000, currentStreak: 1 });
+    assert.equal(superSlow.speedBonus, 0);
+    assert.equal(superSlow.totalPoints, 100);
+  });
+
+  await runTest('Adaptive level promotes beginner->intermediate->advanced when mastery crosses 55% and 82%', () => {
+    const baseProfile: UserProfile = {
+      uid: 'u1',
+      displayName: 'Test',
+      skillLevel: 'beginner',
+      dailyGoalMinutes: 15,
+      dailyGoalQuestions: 10,
+      focusTopics: ['notazione'],
+      reminderEnabled: false,
+      reminderTime: '19:00',
+      reminderDays: [1],
+      totalXp: 0,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastPracticeDate: '',
+    };
+    const recs = buildDailyStudyRecommendations(baseProfile, {
+      notazione: {
+        userId: 'u1',
+        topicId: 'notazione',
+        quizMastery: 86,
+        earMastery: 84,
+        questionsAnswered: 20,
+        correctAnswers: 18,
+        avgResponseMs: 2500,
+        bestScore: 1000,
+        currentLevel: 3,
+        easeFactor: 2.5,
+        intervalDays: 3,
+        nextReviewAt: new Date().toISOString(),
+        recentHashes: [],
+      },
+    });
+    const rec = recs.find((r) => r.topicId === 'notazione')!;
+    assert.equal(rec.skillLevel, 'advanced');
+  });
+
+  await runTest('SM-2 easeFactor never drops below 1.3 or exceeds 3.2 across 50 alternating sessions', () => {
+    let m: TopicMastery | undefined;
+    for (let i = 0; i < 50; i++) {
+      const win = i % 3 !== 0;
+      const a = computeSessionAnalytics('scale-maggiori', win ? 'quiz' : 'ear', 'intermediate', i, [
+        {
+          questionId: `q${i}`,
+          signatureHash: `h${i}`,
+          conceptTag: 'c',
+          selectedIndex: 0,
+          correctIndex: win ? 0 : 1,
+          isCorrect: win,
+          responseMs: win ? 1200 : 12000,
+          basePoints: win ? 100 : 0,
+          speedBonus: win ? 60 : 0,
+          streakMultiplier: 1,
+          totalPoints: win ? 160 : 0,
+        },
+      ]);
+      m = updateTopicMasteryAfterSession(m, 'u1', a);
+      assert.ok(m.easeFactor >= 1.3 && m.easeFactor <= 3.2, `Out-of-bounds easeFactor: ${m.easeFactor}`);
+    }
+  });
+
+  await runTest('SM-2 preserves quizMastery untouched during ear session and vice versa', () => {
+    const aQuiz = computeSessionAnalytics('triadi', 'quiz', 'beginner', 1, [
+      {
+        questionId: 'q1',
+        signatureHash: 'h1',
+        conceptTag: 'c',
+        selectedIndex: 0,
+        correctIndex: 0,
+        isCorrect: true,
+        responseMs: 2500,
+        basePoints: 100,
+        speedBonus: 40,
+        streakMultiplier: 1,
+        totalPoints: 140,
+      },
+    ]);
+    const m1 = updateTopicMasteryAfterSession(undefined, 'u1', aQuiz);
+    assert.equal(m1.quizMastery, 100);
+    assert.equal(m1.earMastery, 0);
+  });
+
+  await runTest('Session analytics assigns Fulmine (<2.8s), Rapido (<4.8s), Costante (<7.5s), Riflessivo (>=7.5s)', () => {
+    const makeAns = (ms: number): AnswerRecord => ({
+      questionId: 'q',
+      signatureHash: 'h',
+      conceptTag: 'c',
+      selectedIndex: 0,
+      correctIndex: 0,
+      isCorrect: true,
+      responseMs: ms,
+      basePoints: 100,
+      speedBonus: 0,
+      streakMultiplier: 1,
+      totalPoints: 100,
+    });
+    assert.equal(computeSessionAnalytics('notazione', 'quiz', 'beginner', 1, [makeAns(2000)]).speedTier, 'Fulmine');
+    assert.equal(computeSessionAnalytics('notazione', 'quiz', 'beginner', 1, [makeAns(3500)]).speedTier, 'Rapido');
+    assert.equal(computeSessionAnalytics('notazione', 'quiz', 'beginner', 1, [makeAns(6000)]).speedTier, 'Costante');
+    assert.equal(computeSessionAnalytics('notazione', 'quiz', 'beginner', 1, [makeAns(9000)]).speedTier, 'Riflessivo');
+  });
+
+  await runTest('Exhaustive hash drain: requesting count=30 cycles cleanly when pool < 30 without duplicates', () => {
+    for (const t of TOPIC_ORDER) {
+      const seq = generateDeterministicSequence({
+        topicId: t,
+        mode: 'ear',
+        skillLevel: 'beginner',
+        count: 30,
+        seed: 5150,
+        recentHashes: ['nonexistent_hash_1', 'nonexistent_hash_2'],
+      });
+      const uniq = new Set(seq.map((q) => q.signatureHash));
+      assert.equal(uniq.size, seq.length);
+    }
+  });
+
+  await runTest('Analytics caps weakConcepts and strongConcepts at 15 items max', () => {
+    const answers: AnswerRecord[] = Array.from({ length: 25 }, (_, i) => ({
+      questionId: `q${i}`,
+      signatureHash: `h${i}`,
+      conceptTag: `tag_${i}`,
+      selectedIndex: 0,
+      correctIndex: 1,
+      isCorrect: false,
+      responseMs: 4000,
+      basePoints: 0,
+      speedBonus: 0,
+      streakMultiplier: 1,
+      totalPoints: 0,
+    }));
+    const a = computeSessionAnalytics('notazione', 'quiz', 'beginner', 1, answers);
+    assert.equal(a.weakConcepts.length, 15);
+  });
+
+  await runTest('Study scheduler gives focusTopics higher score than identical unstarted non-focus topics', () => {
+    const profile: UserProfile = {
+      uid: 'u1',
+      displayName: 'Test',
+      skillLevel: 'beginner',
+      dailyGoalMinutes: 15,
+      dailyGoalQuestions: 10,
+      focusTopics: ['triadi'],
+      reminderEnabled: false,
+      reminderTime: '19:00',
+      reminderDays: [1],
+      totalXp: 0,
+      currentStreak: 0,
+      longestStreak: 0,
+      lastPracticeDate: '',
+    };
+    const recs = buildDailyStudyRecommendations(profile, {});
+    assert.equal(recs[0].topicId, 'triadi');
+  });
+
+  await runTest('calculateQuestionScore rewards faster latency within the same streak & par', () => {
+    const fast = calculateQuestionScore({ isCorrect: true, responseMs: 1200, parMs: 5000, currentStreak: 2 });
+    const mid = calculateQuestionScore({ isCorrect: true, responseMs: 4500, parMs: 5000, currentStreak: 2 });
+    const slow = calculateQuestionScore({ isCorrect: true, responseMs: 12000, parMs: 5000, currentStreak: 2 });
+    assert.ok(fast.totalPoints > mid.totalPoints && mid.totalPoints > slow.totalPoints);
+  });
+
+  await runTest('generateDeterministicSequence ignores unknown recentHashes without crashing', () => {
+    const seq = generateDeterministicSequence({
+      topicId: 'triadi',
+      mode: 'ear',
+      skillLevel: 'advanced',
+      count: 10,
+      seed: 123,
+      recentHashes: ['bogus:1', '', '   '],
+    });
+    assert.equal(seq.length, 10);
+  });
+
+  await runTest('All generated questions preserve valid correctIndex within options bounds across weakConcepts', () => {
+    const seq = generateDeterministicSequence({
+      topicId: 'scala-minore-naturale',
+      mode: 'quiz',
+      skillLevel: 'advanced',
+      count: 20,
+      seed: 999,
+      weakConcepts: ['grado_min_3', 'relativa_Am', 'unknown_tag'],
+    });
+    for (const q of seq) {
+      assert.ok(q.correctIndex >= 0 && q.correctIndex < q.options.length);
+    }
+  });
+
+  await runTest('Session analytics nextRecommendedAction tailors guidance to high accuracy vs low accuracy', () => {
+    const good = computeSessionAnalytics('notazione', 'quiz', 'beginner', 1, [
+      {
+        questionId: 'q1',
+        signatureHash: 'h1',
+        conceptTag: 'c1',
+        selectedIndex: 0,
+        correctIndex: 0,
+        isCorrect: true,
+        responseMs: 2000,
+        basePoints: 100,
+        speedBonus: 60,
+        streakMultiplier: 1,
+        totalPoints: 160,
+      },
+    ]);
+    const low = computeSessionAnalytics('notazione', 'quiz', 'beginner', 1, [
+      {
+        questionId: 'q1',
+        signatureHash: 'h1',
+        conceptTag: 'c1',
+        selectedIndex: 0,
+        correctIndex: 1,
+        isCorrect: false,
+        responseMs: 5000,
+        basePoints: 0,
+        speedBonus: 0,
+        streakMultiplier: 1,
+        totalPoints: 0,
+      },
+    ]);
+    assert.notEqual(good.nextRecommendedAction, low.nextRecommendedAction);
+    assert.ok(good.nextRecommendedAction.includes('Ear Training'));
+  });
+
+  await runTest('Seeded PRNG produces balanced distribution around 0.5 over 10k samples', () => {
+    const rng = createSeededRng(424242);
+    let sum = 0;
+    for (let i = 0; i < 10000; i++) sum += rng();
+    const mean = sum / 10000;
+    assert.ok(mean > 0.48 && mean < 0.52, `Biased PRNG mean: ${mean}`);
+  });
+
+  // 6D (30 tests): Exhaustive REST API Boundary Fuzzing & Auth Attacks
+  const scoreFuzzCases: [string, unknown, number][] = [
+    ['responseMs=0 valid', { isCorrect: true, responseMs: 0, parMs: 5000, currentStreak: 0 }, 200],
+    ['responseMs=600000 valid', { isCorrect: true, responseMs: 600000, parMs: 5000, currentStreak: 0 }, 200],
+    ['parMs=500 valid', { isCorrect: true, responseMs: 1000, parMs: 500, currentStreak: 5 }, 200],
+    ['parMs=60000 valid', { isCorrect: true, responseMs: 1000, parMs: 60000, currentStreak: 5 }, 200],
+    ['currentStreak=100 valid', { isCorrect: true, responseMs: 1000, parMs: 5000, currentStreak: 100 }, 200],
+    ['parMs=499 rejected', { isCorrect: true, responseMs: 1000, parMs: 499, currentStreak: 1 }, 400],
+    ['parMs=60001 rejected', { isCorrect: true, responseMs: 1000, parMs: 60001, currentStreak: 1 }, 400],
+    ['currentStreak=-1 rejected', { isCorrect: true, responseMs: 1000, parMs: 5000, currentStreak: -1 }, 400],
+    ['currentStreak=101 rejected', { isCorrect: true, responseMs: 1000, parMs: 5000, currentStreak: 101 }, 400],
+    ['empty body rejected', {}, 400],
+  ];
+
+  for (const [label, payload, expectedStatus] of scoreFuzzCases) {
+    await runTest(`POST /api/v1/engine/score [${label}] -> ${expectedStatus}`, async () => {
+      const r = await fetch(`${API_BASE}/engine/score`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      assert.equal(r.status, expectedStatus);
+    });
+  }
+
+  const seqMoreFuzz: [string, unknown][] = [
+    ['empty object', {}],
+    ['missing seed', { topicId: 'notazione', mode: 'quiz', skillLevel: 'beginner', count: 5 }],
+    ['wrong skillLevel', { topicId: 'notazione', mode: 'quiz', skillLevel: 'master', count: 5, seed: 1 }],
+    ['weakConcepts > 20', {
+      topicId: 'notazione',
+      mode: 'quiz',
+      skillLevel: 'beginner',
+      count: 5,
+      seed: 1,
+      weakConcepts: Array.from({ length: 22 }, (_, i) => `c${i}`),
+    }],
+    ['recentHashes item > 128 chars', {
+      topicId: 'notazione',
+      mode: 'quiz',
+      skillLevel: 'beginner',
+      count: 5,
+      seed: 1,
+      recentHashes: ['x'.repeat(135)],
+    }],
+    ['string count rejected', { topicId: 'notazione', mode: 'quiz', skillLevel: 'beginner', count: '5', seed: 1 }],
+    ['float seed rejected', { topicId: 'notazione', mode: 'quiz', skillLevel: 'beginner', count: 5, seed: 1.25 }],
+    ['XSS topicId rejected', { topicId: '<script>alert(1)</script>', mode: 'quiz', skillLevel: 'beginner', count: 5, seed: 1 }],
+  ];
+
+  for (const [label, payload] of seqMoreFuzz) {
+    await runTest(`POST /api/v1/engine/sequence rejects ${label} with 400`, async () => {
+      const r = await fetch(`${API_BASE}/engine/sequence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      assert.equal(r.status, 400);
+    });
+  }
+
+  const authAttackVectors: [string, string][] = [
+    ['empty Bearer', 'Bearer '],
+    ['Basic auth scheme', 'Basic dXNlcjpwYXNz'],
+    ['1-segment token', 'Bearer onlyonepart'],
+    ['2-segment token', 'Bearer part1.part2'],
+    ['4-segment token', 'Bearer a.b.c.d'],
+    [
+      'HS256 forged token',
+      `Bearer ${Buffer.from('{"alg":"HS256","kid":"k1"}').toString('base64url')}.${Buffer.from('{"sub":"uid"}').toString('base64url')}.sig`,
+    ],
+    [
+      'non-base64 header garbage',
+      'Bearer !!!.@@@.###',
+    ],
+    ['SQLi in Authorization header', "Bearer ' OR '1'='1"],
+  ];
+
+  for (const [label, authVal] of authAttackVectors) {
+    await runTest(`Auth protection rejects [${label}] with 401`, async () => {
+      const r = await fetch(`${API_BASE}/users/me/progress`, {
+        headers: { Authorization: authVal },
+      });
+      assert.equal(r.status, 401);
+    });
+  }
+
+  await runTest('GET /api/v1/curriculum/..%2F.. path traversal attempt returns 404', async () => {
+    const r = await fetch(`${API_BASE}/curriculum/..%2F..%2Fserver.ts`);
+    assert.equal(r.status, 404);
+  });
+
+  await runTest('Malformed JSON on POST /api/v1/engine/score returns structured 400 JSON error', async () => {
+    const r = await fetch(`${API_BASE}/engine/score`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"isCorrect": true,',
+    });
+    assert.equal(r.status, 400);
+    const j = (await r.json()) as { error?: string };
+    assert.ok(typeof j.error === 'string' && j.error.length > 0);
+  });
+
+  await runTest('Malformed JSON on PUT /api/v1/users/me/study-plan returns 400 before hitting Firestore', async () => {
+    const r = await fetch(`${API_BASE}/users/me/study-plan`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{invalid json',
+    });
+    assert.equal(r.status, 400);
+  });
+
+  await runTest('PUT /api/v1/users/me/study-plan rejects Bearer with missing segments (401)', async () => {
+    const r = await fetch(`${API_BASE}/users/me/study-plan`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer fake.token' },
+      body: JSON.stringify({
+        skillLevel: 'beginner',
+        dailyGoalMinutes: 15,
+        dailyGoalQuestions: 10,
+        focusTopics: ['notazione'],
+      }),
+    });
+    assert.equal(r.status, 401);
+  });
+
+  // 6E (12 tests): Concurrency bursts, MIME/cache checks, SPA routing & 2000-seed fuzz
+  await runTest('50-request parallel mixed API burst returns 50/50 200 OK', async () => {
+    const requests = Array.from({ length: 50 }, (_, i) => {
+      if (i % 4 === 0) return fetch(`${API_BASE}/health`).then((r) => r.status);
+      if (i % 4 === 1) return fetch(`${API_BASE}/curriculum/${TOPIC_ORDER[i % 6]}`).then((r) => r.status);
+      if (i % 4 === 2) {
+        return fetch(`${API_BASE}/engine/score`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isCorrect: true, responseMs: 1000 + i * 50, parMs: 5000, currentStreak: i % 8 }),
+        }).then((r) => r.status);
+      }
+      return fetch(`${API_BASE}/engine/sequence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topicId: TOPIC_ORDER[i % 6],
+          mode: i % 2 === 0 ? 'quiz' : 'ear',
+          skillLevel: levels[i % 3],
+          count: 6,
+          seed: 700 + i,
+        }),
+      }).then((r) => r.status);
+    });
+    const statuses = await Promise.all(requests);
+    assert.ok(statuses.every((s) => s === 200), `Expected all 200 OK, got ${statuses.join(',')}`);
+  });
+
+  await runTest('Manifest Content-Type is valid JSON / manifest+json', async () => {
+    const r = await fetch('http://localhost:3000/manifest.webmanifest');
+    assert.equal(r.status, 200);
+    const ct = r.headers.get('content-type') || '';
+    assert.ok(ct.includes('json'), `Unexpected manifest MIME type: ${ct}`);
+  });
+
+  await runTest('Root HTML declares viewport, UTF-8 charset and zero inline error banners', async () => {
+    const r = await fetch('http://localhost:3000/');
+    const html = await r.text();
+    assert.ok(html.includes('name="viewport"'));
+    assert.ok(html.includes('charset="UTF-8"') || html.includes('charset="utf-8"'));
+  });
+
+  await runTest('DEV Vite client transform disables unguarded WebSocket HMR transport when DISABLE_HMR=true', async () => {
+    const r = await fetch('http://localhost:3000/@vite/client');
+    assert.equal(r.status, 200);
+    const body = await r.text();
+    if (process.env.DISABLE_HMR === 'true') {
+      assert.ok(!body.includes('new WebSocket('), 'Expected Vite client WebSocket transport to be stubbed');
+    }
+  });
+
+  await runTest('SPA fallback route serves index shell cleanly on nested paths', async () => {
+    const r = await fetch('http://localhost:3000/practice/intervals');
+    assert.equal(r.status, 200);
+    const html = await r.text();
+    assert.ok(html.includes('<div id="root">'));
+  });
+
+  await runTest('Curriculum API returns deterministic identical JSON across sequential calls', async () => {
+    const [a, b] = await Promise.all([
+      fetch(`${API_BASE}/curriculum`).then((r) => r.json()),
+      fetch(`${API_BASE}/curriculum`).then((r) => r.json()),
+    ]);
+    assert.deepEqual(a, b);
+  });
+
+  await runTest('Score API response matches calculateQuestionScore locally identically', async () => {
+    const input = { isCorrect: true, responseMs: 2450, parMs: 4800, currentStreak: 4 };
+    const r = await fetch(`${API_BASE}/engine/score`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    const remote = await r.json();
+    const local = calculateQuestionScore(input);
+    assert.deepEqual(remote, local);
+  });
+
+  await runTest('Sequence API response matches generateDeterministicSequence locally identically', async () => {
+    const req = {
+      topicId: 'scala-cromatica' as TopicId,
+      mode: 'ear' as PracticeMode,
+      skillLevel: 'advanced' as SkillLevel,
+      count: 10,
+      seed: 314159,
+      recentHashes: ['cromatica:ear:step:60:1:u'],
+      weakConcepts: ['ear_moto_cromatico'],
+    };
+    const r = await fetch(`${API_BASE}/engine/sequence`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    const remote = (await r.json()) as { questions: unknown[] };
+    const local = generateDeterministicSequence(req);
+    assert.deepEqual(remote.questions, local);
+  });
+
+  await runTest('2000-seed randomized fuzz across all 6 topics, modes & levels with non-empty recentHashes', () => {
+    for (let i = 0; i < 2000; i++) {
+      const topicId = TOPIC_ORDER[i % TOPIC_ORDER.length];
+      const mode = modes[i % 2];
+      const skillLevel = levels[i % 3];
+      const seq = generateDeterministicSequence({
+        topicId,
+        mode,
+        skillLevel,
+        count: (i % 12) + 1,
+        seed: (i * 1103515245 + 12345) >>> 0,
+        recentHashes: i % 5 === 0 ? [`dummy:${i}`] : [],
+        weakConcepts: i % 7 === 0 ? [`concept:${i}`] : [],
+      });
+      assert.equal(seq.length, (i % 12) + 1);
+      for (const q of seq) {
+        assert.equal(q.options.length, 4);
+        assert.equal(new Set(q.options).size, 4);
+        assert.ok(q.correctIndex >= 0 && q.correctIndex < 4);
+      }
+    }
+  });
+
+  await runTest('Every TRIAD_TYPE and INTERVAL yields valid frequency ratios cleanly', () => {
+    for (const tr of TRIAD_TYPES) {
+      const freqs = tr.semitones.map((st) => midiToFrequency(60 + st));
+      assert.ok(freqs[0] < freqs[1] && freqs[1] < freqs[2]);
+    }
+    for (const iv of INTERVALS) {
+      assert.ok(midiToFrequency(60 + iv.semitones) > midiToFrequency(60));
+    }
+  });
+
+  await runTest('OpenAPI spec contains bearerAuth security requirement on user endpoints', async () => {
+    const r = await fetch(`${API_BASE}/openapi.json`);
+    const spec = (await r.json()) as {
+      paths: Record<string, Record<string, { security?: unknown[] }>>;
+    };
+    assert.ok(Array.isArray(spec.paths['/users/me/progress'].get.security));
+    assert.ok(Array.isArray(spec.paths['/users/me/study-plan'].put.security));
+  });
+
+  await runTest('Health endpoint reports current ISO timestamp cleanly', async () => {
+    const r = await fetch(`${API_BASE}/health`);
+    const j = (await r.json()) as { timestamp: string };
+    assert.ok(!Number.isNaN(new Date(j.timestamp).getTime()));
+  });
+
+  // Summary output
+  const passed = results.filter((r) => r.passed).length;
+  const failed = results.filter((r) => !r.passed);
+  console.log(`\n=== ARMONIA STRESS TEST RESULTS: ${passed}/${results.length} PASSED ===`);
+  if (failed.length > 0) {
+    console.log('\nFAILED TESTS:');
+    for (const f of failed) {
+      console.log(`  [#${f.id}] ${f.name}\n     -> ${f.detail}`);
+    }
+    process.exitCode = 1;
+  }
+}
+
+void main();

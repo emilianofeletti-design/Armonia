@@ -164,21 +164,46 @@ async function requireFirebaseAuth(
 
 // Lightweight sliding-window rate limiter per IP on /api/v1/*
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const RATE_LIMIT_MAX = 300;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+
+function pruneExpiredRateBuckets(now: number): void {
+  if (rateBuckets.size <= 5000) return;
+  for (const [k, bucket] of rateBuckets.entries()) {
+    if (now > bucket.resetAt) {
+      rateBuckets.delete(k);
+    }
+  }
+}
 
 function apiRateLimiter(req: Request, res: Response, next: NextFunction): void {
   const key = req.ip || 'unknown';
   const now = Date.now();
+  pruneExpiredRateBuckets(now);
+
   const entry = rateBuckets.get(key);
   if (!entry || now > entry.resetAt) {
-    rateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+    const resetAt = now + RATE_LIMIT_WINDOW_MS;
+    rateBuckets.set(key, { count: 1, resetAt });
+    res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX));
+    res.setHeader('X-RateLimit-Remaining', String(RATE_LIMIT_MAX - 1));
+    res.setHeader('X-RateLimit-Reset', String(Math.ceil(resetAt / 1000)));
     next();
     return;
   }
-  if (entry.count >= 120) {
+
+  if (entry.count >= RATE_LIMIT_MAX) {
+    res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX));
+    res.setHeader('X-RateLimit-Remaining', '0');
+    res.setHeader('X-RateLimit-Reset', String(Math.ceil(entry.resetAt / 1000)));
     res.status(429).json({ error: 'Troppe richieste. Riprova tra un minuto.' });
     return;
   }
+
   entry.count += 1;
+  res.setHeader('X-RateLimit-Limit', String(RATE_LIMIT_MAX));
+  res.setHeader('X-RateLimit-Remaining', String(Math.max(0, RATE_LIMIT_MAX - entry.count)));
+  res.setHeader('X-RateLimit-Reset', String(Math.ceil(entry.resetAt / 1000)));
   next();
 }
 
@@ -229,6 +254,13 @@ async function startServer() {
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '64kb' }));
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Payload JSON non valido.' });
+      return;
+    }
+    next(err);
+  });
 
   // Security headers compatible with iframe preview
   app.use((_req, res, next) => {
@@ -363,12 +395,85 @@ async function startServer() {
       return;
     }
 
-    res.json({
-      accepted: true,
-      uid: req.firebaseUser.uid,
-      validatedPlan: parsed.data,
-      note: 'Schema validato lato server; applicato in sincronia con le regole Firestore.',
-    });
+    const plan = parsed.data;
+    const fields: Record<string, unknown> = {
+      skillLevel: { stringValue: plan.skillLevel },
+      dailyGoalMinutes: { integerValue: String(plan.dailyGoalMinutes) },
+      dailyGoalQuestions: { integerValue: String(plan.dailyGoalQuestions) },
+      focusTopics: {
+        arrayValue: {
+          values: Array.from(new Set(plan.focusTopics)).map((t) => ({ stringValue: t })),
+        },
+      },
+    };
+    const fieldPaths = ['skillLevel', 'dailyGoalMinutes', 'dailyGoalQuestions', 'focusTopics'];
+
+    if (plan.displayName !== undefined) {
+      fields.displayName = { stringValue: plan.displayName.trim() || 'Studente' };
+      fieldPaths.push('displayName');
+    }
+    if (plan.reminderEnabled !== undefined) {
+      fields.reminderEnabled = { booleanValue: plan.reminderEnabled };
+      fieldPaths.push('reminderEnabled');
+    }
+    if (plan.reminderTime !== undefined) {
+      fields.reminderTime = { stringValue: plan.reminderTime };
+      fieldPaths.push('reminderTime');
+    }
+    if (plan.reminderDays !== undefined) {
+      fields.reminderDays = {
+        arrayValue: {
+          values: Array.from(new Set(plan.reminderDays)).map((d) => ({ integerValue: String(d) })),
+        },
+      };
+      fieldPaths.push('reminderDays');
+    }
+
+    const docName = `projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/users/${req.firebaseUser.uid}`;
+    const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId,
+    )}/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/documents:commit`;
+
+    try {
+      const commitResp = await fetch(commitUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${req.firebaseUser.rawToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          writes: [
+            {
+              update: { name: docName, fields },
+              updateMask: { fieldPaths },
+              updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+              currentDocument: { exists: true },
+            },
+          ],
+        }),
+      });
+
+      if (!commitResp.ok) {
+        const errBody = await commitResp.text();
+        res.status(commitResp.status === 404 ? 404 : 502).json({
+          error:
+            commitResp.status === 404
+              ? 'Profilo utente non ancora inizializzato su Firestore.'
+              : 'Impossibile aggiornare il piano su Firestore.',
+          detail: errBody.slice(0, 200),
+        });
+        return;
+      }
+
+      res.json({
+        accepted: true,
+        synced: true,
+        uid: req.firebaseUser.uid,
+        validatedPlan: plan,
+      });
+    } catch {
+      res.status(502).json({ error: 'Errore di comunicazione con Firestore.' });
+    }
   });
 
   app.use('/api/v1', api);
@@ -380,9 +485,26 @@ async function startServer() {
     const { createServer: createViteServer } = await import('vite');
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
+      plugins: hmrDisabled
+        ? [
+            {
+              name: 'armonia-disable-hmr-client',
+              transform(code, id) {
+                if (id.includes('vite/dist/client/client.mjs')) {
+                  return code.replace(
+                    /const createWebSocketModuleRunnerTransport = \(options\) => \{[\s\S]*?\n\};/,
+                    'const createWebSocketModuleRunnerTransport = () => ({ async connect() {}, disconnect() {}, send() {} });',
+                  );
+                }
+                return null;
+              },
+            },
+          ]
+        : [],
       server: {
         middlewareMode: true,
         hmr: hmrDisabled ? false : { server: httpServer },
+        ws: hmrDisabled ? false : undefined,
         watch: hmrDisabled ? null : {},
       },
       appType: 'spa',

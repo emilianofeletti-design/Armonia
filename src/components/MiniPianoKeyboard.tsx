@@ -23,10 +23,14 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
 }) => {
   const [pressedMidi, setPressedMidi] = useState<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const pressTimerRef = useRef<number | null>(null);
   const highlightSet = new Set(highlightedMidis);
 
+  const safeStart = Math.min(startMidi, endMidi);
+  const safeEnd = Math.max(startMidi, endMidi);
+
   const keys: { midi: number; isBlack: boolean; label: string }[] = [];
-  for (let m = startMidi; m <= endMidi; m++) {
+  for (let m = safeStart; m <= safeEnd; m++) {
     const info = CHROMATIC_NOTES[((m % 12) + 12) % 12];
     keys.push({
       midi: m,
@@ -36,12 +40,21 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
   }
 
   const whiteKeys = keys.filter((k) => !k.isBlack);
-  const whiteKeyWidthPct = 100 / whiteKeys.length;
+  const whiteCount = Math.max(1, whiteKeys.length);
+  const whiteKeyWidthPct = 100 / whiteCount;
   // Guarantee minimum 42px white-key width on mobile so every key is comfortably tappable
-  const minTrackWidthPx = whiteKeys.length * 42;
+  const minTrackWidthPx = whiteCount * 42;
 
   const whiteIndexByMidi = new Map<number, number>();
   whiteKeys.forEach((k, idx) => whiteIndexByMidi.set(k.midi, idx));
+
+  useEffect(() => {
+    return () => {
+      if (pressTimerRef.current !== null) {
+        window.clearTimeout(pressTimerRef.current);
+      }
+    };
+  }, []);
 
   // Center scroll horizontally around the highlighted root note on small screens
   useEffect(() => {
@@ -52,19 +65,23 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
 
     const wIdx = whiteIndexByMidi.get(targetMidi) ?? whiteIndexByMidi.get(targetMidi - 1);
     if (wIdx === undefined) return;
-    const targetCenter = ((wIdx + 0.5) / whiteKeys.length) * container.scrollWidth;
+    const targetCenter = ((wIdx + 0.5) / whiteCount) * container.scrollWidth;
     container.scrollTo({
       left: Math.max(0, targetCenter - container.clientWidth / 2),
       behavior: 'smooth',
     });
-  }, [rootMidi, highlightedMidis, whiteKeys.length]);
+  }, [rootMidi, highlightedMidis, whiteCount]);
 
   const triggerNote = (midi: number) => {
     if (!interactive) return;
+    if (pressTimerRef.current !== null) {
+      window.clearTimeout(pressTimerRef.current);
+    }
     setPressedMidi(midi);
     audioEngine.playNote(midi, 0.75, 0.24, 0);
-    window.setTimeout(() => {
+    pressTimerRef.current = window.setTimeout(() => {
       setPressedMidi((prev) => (prev === midi ? null : prev));
+      pressTimerRef.current = null;
     }, 240);
   };
 
@@ -93,7 +110,7 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
                 onClick={() => triggerNote(k.midi)}
                 disabled={!interactive}
                 style={{ width: `${whiteKeyWidthPct}%` }}
-                className={`relative h-full border-r border-[#E5E8F4] last:border-r-0 flex flex-col items-center justify-end pb-2.5 transition-colors focus-visible:outline-2 focus-visible:outline-[#5562C8] ${
+                className={`relative h-full border-r border-[#E5E8F4] last:border-r-0 flex flex-col items-center justify-end pb-2.5 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-[#5562C8] ${
                   isPressed
                     ? 'bg-[#DCE2FC]'
                     : isRoot

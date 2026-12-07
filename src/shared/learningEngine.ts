@@ -277,8 +277,8 @@ function generateNotazionePool(
       });
     }
 
-    // High vs low octave comparison
-    for (const n of NATURAL_NOTES.slice(0, 5)) {
+    // High vs low octave comparison across all 7 natural notes
+    for (const n of NATURAL_NOTES) {
       const higher = rng() > 0.5;
       const secondMidi = higher ? n.midi4 + 12 : n.midi4 - 12;
       const correct = higher ? 'Un’ottava sopra (+12 ST)' : 'Un’ottava sotto (-12 ST)';
@@ -294,7 +294,7 @@ function generateNotazionePool(
         topicId: 'notazione',
         mode: 'ear',
         skillLevel: level,
-        conceptTag: 'ear_registro_ottava',
+        conceptTag: `ear_ottava_${n.intl}`,
         prompt: 'La seconda nota è la stessa classe di altezza in un’altra ottava: in quale direzione?',
         subPrompt: 'Ear Training · Registro e Ottave',
         options: pick.options,
@@ -603,13 +603,11 @@ function generateScaleMaggioriPool(
       { name: 'Scala Misolidia (b7)', offsets: [0, 2, 4, 5, 7, 9, 10, 12], tag: 'ear_contrasto_misolidia' },
     ];
     const activeTemplates = maxDiff === 1 ? templates.slice(0, 2) : templates;
-    for (const sc of scales.slice(0, 6)) {
+    const allOptionNames = templates.map((t) => t.name);
+    const earScales = MAJOR_SCALES.slice(0, 6);
+    for (const sc of earScales) {
       for (const tpl of activeTemplates) {
-        const opts =
-          activeTemplates.length === 2
-            ? ['Scala Maggiore', 'Scala Minore Naturale']
-            : templates.map((t) => t.name);
-        const shuffled = deterministicShuffle(opts, rng);
+        const shuffled = deterministicShuffle(allOptionNames, rng);
         pool.push({
           id: `maj_ear_${sc.root}_${tpl.tag}`,
           signatureHash: `scale-maggiori:ear:mode:${sc.root}:${tpl.tag}`,
@@ -739,9 +737,11 @@ function generateScalaMinorePool(
       { name: 'Minore Dorica (6ª magg)', offsets: [0, 2, 3, 5, 7, 9, 10, 12], tag: 'ear_min_dorica' },
     ];
     const active = maxDiff === 1 ? flavors.slice(0, 2) : maxDiff === 2 ? flavors.slice(0, 3) : flavors;
-    for (const sc of scales.slice(0, 6)) {
+    const allFlavorNames = flavors.map((x) => x.name);
+    const earMinorScales = NATURAL_MINOR_SCALES.slice(0, 6);
+    for (const sc of earMinorScales) {
       for (const fl of active) {
-        const shuffled = deterministicShuffle(active.map((x) => x.name), rng);
+        const shuffled = deterministicShuffle(allFlavorNames, rng);
         pool.push({
           id: `min_ear_${sc.root}_${fl.tag}`,
           signatureHash: `minore:ear:${sc.root}:${fl.tag}`,
@@ -810,7 +810,9 @@ function generateIntervalliPool(
       for (const rootMidi of roots.slice(0, 4)) {
         const targetMidi = rootMidi + iv.semitones;
         const rootName = midiToNoteName(rootMidi, false).replace(/\d/, '');
-        const targetName = midiToNoteName(targetMidi, iv.semitones === 3 || iv.semitones === 10 || iv.semitones === 8).replace(/\d/, '');
+        const preferFlatTarget =
+          iv.semitones === 1 || iv.semitones === 3 || iv.semitones === 8 || iv.semitones === 10;
+        const targetName = midiToNoteName(targetMidi, preferFlatTarget).replace(/\d/, '');
         const pick = pickDistractors(
           allowed.map((x) => `${x.italianName} (${x.shortName})`),
           `${iv.italianName} (${iv.shortName})`,
@@ -845,39 +847,42 @@ function generateIntervalliPool(
           ? ['melodic-up', 'harmonic']
           : ['melodic-up', 'melodic-down', 'harmonic'];
 
+    const rootsPerInterval = maxDiff === 1 ? 2 : 1;
     for (const iv of allowed) {
       for (const style of styles) {
-        const rootMidi = roots[Math.floor(rng() * roots.length)];
-        const targetMidi = rootMidi + iv.semitones;
-        const midiNotes = style === 'melodic-down' ? [targetMidi, rootMidi] : [rootMidi, targetMidi];
-        const styleLabel =
-          style === 'melodic-up'
-            ? 'Melodico ascendente'
-            : style === 'melodic-down'
-              ? 'Melodico discendente'
-              : 'Armonico (simultaneo)';
-        const pick = pickDistractors(
-          allowed.map((x) => `${x.italianName} (${x.shortName})`),
-          `${iv.italianName} (${iv.shortName})`,
-          3,
-          rng,
-        );
-        pool.push({
-          id: `int_ear_${iv.semitones}_${style}_${rootMidi}`,
-          signatureHash: `intervalli:ear:${style}:${rootMidi}:${iv.semitones}`,
-          topicId: 'intervalli',
-          mode: 'ear',
-          skillLevel: level,
-          conceptTag: `ear_int_${iv.shortName}`,
-          prompt: 'Ascolta l’intervallo e riconoscine la qualità e l’ampiezza.',
-          subPrompt: `Ear Training · ${styleLabel}`,
-          options: pick.options,
-          correctIndex: pick.correctIndex,
-          explanation: `Era una ${iv.italianName} (${iv.semitones} semitoni) — ${iv.referenceHint}.`,
-          audioPrompt: { kind: 'interval', midiNotes, playbackStyle: style },
-          revealKeyboardMidi: [rootMidi, targetMidi],
-          parMs: 5800,
-        });
+        const shuffledRoots = deterministicShuffle(roots, rng).slice(0, rootsPerInterval);
+        for (const rootMidi of shuffledRoots) {
+          const targetMidi = rootMidi + iv.semitones;
+          const midiNotes = style === 'melodic-down' ? [targetMidi, rootMidi] : [rootMidi, targetMidi];
+          const styleLabel =
+            style === 'melodic-up'
+              ? 'Melodico ascendente'
+              : style === 'melodic-down'
+                ? 'Melodico discendente'
+                : 'Armonico (simultaneo)';
+          const pick = pickDistractors(
+            allowed.map((x) => `${x.italianName} (${x.shortName})`),
+            `${iv.italianName} (${iv.shortName})`,
+            3,
+            rng,
+          );
+          pool.push({
+            id: `int_ear_${iv.semitones}_${style}_${rootMidi}`,
+            signatureHash: `intervalli:ear:${style}:${rootMidi}:${iv.semitones}`,
+            topicId: 'intervalli',
+            mode: 'ear',
+            skillLevel: level,
+            conceptTag: `ear_int_${iv.shortName}`,
+            prompt: 'Ascolta l’intervallo e riconoscine la qualità e l’ampiezza.',
+            subPrompt: `Ear Training · ${styleLabel}`,
+            options: pick.options,
+            correctIndex: pick.correctIndex,
+            explanation: `Era una ${iv.italianName} (${iv.semitones} semitoni) — ${iv.referenceHint}.`,
+            audioPrompt: { kind: 'interval', midiNotes, playbackStyle: style },
+            revealKeyboardMidi: [rootMidi, targetMidi],
+            parMs: 5800,
+          });
+        }
       }
     }
   }
@@ -1313,3 +1318,14 @@ export function buildDailyStudyRecommendations(
 
   return recs.sort((a, b) => b.priorityScore - a.priorityScore);
 }
+
+/**
+ * Formats a Date into local calendar YYYY-MM-DD (avoiding UTC midnight drift).
+ */
+export function toLocalIsoDate(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+

@@ -20,6 +20,7 @@ import type {
   AnswerRecord,
   MusicQuestion,
   PracticeMode,
+  PracticeSessionRecord,
   SessionAnalytics,
   SkillLevel,
   TopicId,
@@ -35,6 +36,7 @@ interface PracticeViewProps {
   initialLevel: SkillLevel;
   autoStartSignal: number;
   masteryMap: Partial<Record<TopicId, TopicMastery>>;
+  sessions: PracticeSessionRecord[];
   onSessionComplete: (analytics: SessionAnalytics) => Promise<void>;
   onReturnDashboard: () => void;
 }
@@ -51,6 +53,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   initialLevel,
   autoStartSignal,
   masteryMap,
+  sessions,
   onSessionComplete,
   onReturnDashboard,
 }) => {
@@ -70,21 +73,67 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   const [analytics, setAnalytics] = useState<SessionAnalytics | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const questionStartRef = useRef<number>(0);
   const lastAutoSignalRef = useRef<number>(0);
+  const audioTimerRef = useRef<number | null>(null);
+  const autoPlayTimerRef = useRef<number | null>(null);
+  const isSubmittingRef = useRef<boolean>(false);
 
-  const triggerPromptAudio = useCallback((q: MusicQuestion) => {
-    if (!q.audioPrompt) return;
-    setIsPlayingAudio(true);
-    const ms = audioEngine.playAudioPrompt(q.audioPrompt);
-    window.setTimeout(() => setIsPlayingAudio(false), Math.max(350, ms));
+  const clearAudioTimers = useCallback(() => {
+    if (audioTimerRef.current !== null) {
+      window.clearTimeout(audioTimerRef.current);
+      audioTimerRef.current = null;
+    }
+    if (autoPlayTimerRef.current !== null) {
+      window.clearTimeout(autoPlayTimerRef.current);
+      autoPlayTimerRef.current = null;
+    }
   }, []);
+
+  useEffect(() => {
+    return () => {
+      clearAudioTimers();
+      audioEngine.stopAll();
+    };
+  }, [clearAudioTimers]);
+
+  const triggerPromptAudio = useCallback(
+    (q: MusicQuestion) => {
+      if (!q.audioPrompt) return;
+      if (audioTimerRef.current !== null) {
+        window.clearTimeout(audioTimerRef.current);
+      }
+      setIsPlayingAudio(true);
+      const ms = audioEngine.playAudioPrompt(q.audioPrompt);
+      audioTimerRef.current = window.setTimeout(() => {
+        setIsPlayingAudio(false);
+        audioTimerRef.current = null;
+      }, Math.max(350, ms));
+    },
+    [],
+  );
 
   const startNewSession = useCallback(
     (targetTopic: TopicId, targetMode: PracticeMode, targetLevel: SkillLevel, count = questionCount) => {
+      clearAudioTimers();
+      audioEngine.stopAll();
+      setIsPlayingAudio(false);
+      isSubmittingRef.current = false;
+      setIsSaving(false);
+
       const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
       const existingMastery = masteryMap[targetTopic];
+      const weakConcepts = Array.from(
+        new Set(
+          sessions
+            .filter((s) => s.topicId === targetTopic)
+            .slice(0, 5)
+            .flatMap((s) => s.weakConcepts ?? []),
+        ),
+      ).slice(0, 20);
+
       const seq = generateDeterministicSequence({
         topicId: targetTopic,
         mode: targetMode,
@@ -92,6 +141,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
         count,
         seed,
         recentHashes: existingMastery?.recentHashes ?? [],
+        weakConcepts,
       });
 
       setTopicId(targetTopic);
@@ -110,10 +160,10 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       questionStartRef.current = performance.now();
 
       if (seq[0] && targetMode === 'ear') {
-        window.setTimeout(() => triggerPromptAudio(seq[0]), 220);
+        autoPlayTimerRef.current = window.setTimeout(() => triggerPromptAudio(seq[0]), 220);
       }
     },
-    [masteryMap, questionCount, triggerPromptAudio],
+    [clearAudioTimers, masteryMap, questionCount, sessions, triggerPromptAudio],
   );
 
   // Sync external navigation triggers (e.g. clicking Quiz/Ear from Dashboard or Lessons)
@@ -136,43 +186,53 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const currentQuestion = questions[currentIndex];
   const runningScore = answers.reduce((acc, a) => acc + a.totalPoints, 0);
 
-  const handleSelectOption = (optionIdx: number) => {
-    if (selectedOption !== null || !currentQuestion) return;
+  const handleSelectOption = useCallback(
+    (optionIdx: number) => {
+      if (selectedOption !== null || !currentQuestion || optionIdx < 0 || optionIdx >= currentQuestion.options.length) {
+        return;
+      }
 
-    const responseMs = Math.max(250, Math.round(performance.now() - questionStartRef.current));
-    setElapsedMs(responseMs);
-    const isCorrect = optionIdx === currentQuestion.correctIndex;
-    const nextStreak = isCorrect ? streak + 1 : 0;
+      const responseMs = Math.max(250, Math.round(performance.now() - questionStartRef.current));
+      setElapsedMs(responseMs);
+      const isCorrect = optionIdx === currentQuestion.correctIndex;
+      const nextStreak = isCorrect ? streak + 1 : 0;
 
-    const scoreOut = calculateQuestionScore({
-      isCorrect,
-      responseMs,
-      parMs: currentQuestion.parMs,
-      currentStreak: nextStreak,
-    });
+      const scoreOut = calculateQuestionScore({
+        isCorrect,
+        responseMs,
+        parMs: currentQuestion.parMs,
+        currentStreak: nextStreak,
+      });
 
-    const record: AnswerRecord = {
-      questionId: currentQuestion.id,
-      signatureHash: currentQuestion.signatureHash,
-      conceptTag: currentQuestion.conceptTag,
-      selectedIndex: optionIdx,
-      correctIndex: currentQuestion.correctIndex,
-      isCorrect,
-      responseMs,
-      basePoints: scoreOut.basePoints,
-      speedBonus: scoreOut.speedBonus,
-      streakMultiplier: scoreOut.streakMultiplier,
-      totalPoints: scoreOut.totalPoints,
-    };
+      const record: AnswerRecord = {
+        questionId: currentQuestion.id,
+        signatureHash: currentQuestion.signatureHash,
+        conceptTag: currentQuestion.conceptTag,
+        selectedIndex: optionIdx,
+        correctIndex: currentQuestion.correctIndex,
+        isCorrect,
+        responseMs,
+        basePoints: scoreOut.basePoints,
+        speedBonus: scoreOut.speedBonus,
+        streakMultiplier: scoreOut.streakMultiplier,
+        totalPoints: scoreOut.totalPoints,
+      };
 
-    setSelectedOption(optionIdx);
-    setStreak(nextStreak);
-    setLastScoreEarned(record);
-    setAnswers((prev) => [...prev, record]);
-    audioEngine.playFeedbackTone(isCorrect);
-  };
+      setSelectedOption(optionIdx);
+      setStreak(nextStreak);
+      setLastScoreEarned(record);
+      setAnswers((prev) => [...prev, record]);
+      audioEngine.playFeedbackTone(isCorrect);
+    },
+    [currentQuestion, selectedOption, streak],
+  );
 
-  const handleNext = async () => {
+  const handleNext = useCallback(async () => {
+    if (isSubmittingRef.current) return;
+    clearAudioTimers();
+    audioEngine.stopAll();
+    setIsPlayingAudio(false);
+
     if (currentIndex + 1 < questions.length) {
       const nextIdx = currentIndex + 1;
       setCurrentIndex(nextIdx);
@@ -181,17 +241,49 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       setElapsedMs(0);
       questionStartRef.current = performance.now();
       if (mode === 'ear' && questions[nextIdx]) {
-        window.setTimeout(() => triggerPromptAudio(questions[nextIdx]), 180);
+        autoPlayTimerRef.current = window.setTimeout(() => triggerPromptAudio(questions[nextIdx]), 180);
       }
       return;
     }
 
-    // Complete session & compute full analytics
-    const result = computeSessionAnalytics(topicId, mode, skillLevel, sessionSeed, answers);
-    setAnalytics(result);
-    setPhase('summary');
-    await onSessionComplete(result);
-  };
+    // Complete session & compute full analytics with double-tap guard
+    isSubmittingRef.current = true;
+    setIsSaving(true);
+    try {
+      const result = computeSessionAnalytics(topicId, mode, skillLevel, sessionSeed, answers);
+      await onSessionComplete(result);
+      setAnalytics(result);
+      setPhase('summary');
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSaving(false);
+    }
+  }, [answers, clearAudioTimers, currentIndex, mode, onSessionComplete, questions, sessionSeed, skillLevel, topicId, triggerPromptAudio]);
+
+  // Desktop keyboard shortcuts (1-4 options, R/Space audio replay, Enter next)
+  useEffect(() => {
+    if (phase !== 'active' || !currentQuestion) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
+        return;
+      }
+      if (selectedOption === null && ['1', '2', '3', '4'].includes(e.key)) {
+        const idx = Number(e.key) - 1;
+        if (idx < currentQuestion.options.length) {
+          e.preventDefault();
+          handleSelectOption(idx);
+        }
+      } else if ((e.key === ' ' || e.key.toLowerCase() === 'r') && currentQuestion.audioPrompt) {
+        e.preventDefault();
+        triggerPromptAudio(currentQuestion);
+      } else if (e.key === 'Enter' && selectedOption !== null) {
+        e.preventDefault();
+        void handleNext();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentQuestion, handleNext, handleSelectOption, phase, selectedOption, triggerPromptAudio]);
 
   if (phase === 'setup') {
     const selectedLesson = getLessonById(topicId);
@@ -461,13 +553,18 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
               return (
                 <button
-                  key={opt}
+                  key={`${currentQuestion.id}_${idx}`}
                   type="button"
                   disabled={revealed}
                   onClick={() => handleSelectOption(idx)}
                   className={`min-h-[54px] px-4 py-3 rounded-2xl border text-left text-sm sm:text-[15px] font-medium transition-all flex items-center justify-between gap-2 active:scale-[0.99] ${btnStyle}`}
                 >
-                  <span>{opt}</span>
+                  <span className="flex items-center gap-2.5">
+                    <span className="hidden sm:inline-flex items-center justify-center w-5 h-5 rounded-md border border-[#DCE0F2] text-[11px] font-mono text-[#7D85A2] shrink-0">
+                      {idx + 1}
+                    </span>
+                    <span>{opt}</span>
+                  </span>
                   {revealed && isCorrectChoice && (
                     <CheckCircle2 className="w-5 h-5 text-[#0F7B55] shrink-0" aria-label="Corretta" />
                   )}
@@ -520,15 +617,23 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               <div className="sticky bottom-20 md:static z-20 pt-1">
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => void handleNext()}
-                  className="w-full min-h-[50px] rounded-xl bg-[#171A2B] text-white text-sm font-semibold shadow-lg shadow-[#171A2B]/15 md:shadow-none hover:bg-[#272C45] active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                  className="w-full min-h-[50px] rounded-xl bg-[#171A2B] text-white text-sm font-semibold shadow-lg shadow-[#171A2B]/15 md:shadow-none hover:bg-[#272C45] disabled:opacity-60 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
                 >
                   <span>
-                    {currentIndex + 1 < questions.length ? 'Prossima domanda' : 'Vedi analisi completa'}
+                    {isSaving
+                      ? 'Salvataggio analisi...'
+                      : currentIndex + 1 < questions.length
+                        ? 'Prossima domanda'
+                        : 'Vedi analisi completa'}
                   </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
+              <p className="hidden sm:block text-[11px] text-[#7D85A2]">
+                Scorciatoie tastiera: tasti 1–4 per scegliere, R per riascoltare, Invio per proseguire.
+              </p>
             </div>
           )}
         </div>
