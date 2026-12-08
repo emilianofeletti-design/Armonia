@@ -17,7 +17,9 @@ import {
   calculateQuestionScore,
   computeSessionAnalytics,
   createSeededRng,
+  evaluateKeyboardAnswer,
   generateDeterministicSequence,
+  generateTargetedReviewSequence,
   hashString,
   toLocalIsoDate,
   updateTopicMasteryAfterSession,
@@ -108,8 +110,8 @@ async function main() {
   // =========================================================================
   // PART 2 (Tests 37-46): Music Theory Mathematical Invariants
   // =========================================================================
-  await runTest('Curriculum contains all 6 topics in valid order', () => {
-    assert.equal(CURRICULUM_LESSONS.length, 6);
+  await runTest('Curriculum contains all 8 topics in valid order', () => {
+    assert.equal(CURRICULUM_LESSONS.length, 8);
     assert.deepEqual(
       CURRICULUM_LESSONS.map((l) => l.id),
       TOPIC_ORDER,
@@ -465,7 +467,7 @@ async function main() {
     assert.equal(mastery?.recentHashes[0], 'hash_99');
   });
 
-  await runTest('Daily study scheduler returns all 6 topics sorted by priority', () => {
+  await runTest('Daily study scheduler returns all 8 topics sorted by priority', () => {
     const profile: UserProfile = {
       uid: 'u1',
       displayName: 'Test',
@@ -482,7 +484,7 @@ async function main() {
       lastPracticeDate: '',
     };
     const recs = buildDailyStudyRecommendations(profile, {});
-    assert.equal(recs.length, 6);
+    assert.equal(recs.length, 8);
     for (let i = 1; i < recs.length; i++) {
       assert.ok(recs[i - 1].priorityScore >= recs[i].priorityScore);
     }
@@ -566,12 +568,12 @@ async function main() {
   // =========================================================================
   // PART 4 (Tests 63-90): Live REST API Stress Tests (Fuzzing, Auth, Burst)
   // =========================================================================
-  await runTest('GET /api/v1/health returns 200 & 6 topics', async () => {
+  await runTest('GET /api/v1/health returns 200 & 8 topics', async () => {
     const r = await fetch(`${API_BASE}/health`);
     assert.equal(r.status, 200);
     const j = (await r.json()) as { status: string; topicsCount: number };
     assert.equal(j.status, 'ok');
-    assert.equal(j.topicsCount, 6);
+    assert.equal(j.topicsCount, 8);
   });
 
   await runTest('GET /api/v1/openapi.json returns valid OpenAPI 3.0.3 schema', async () => {
@@ -582,11 +584,11 @@ async function main() {
     assert.ok(Object.keys(j.paths).length >= 7);
   });
 
-  await runTest('GET /api/v1/curriculum returns all 6 lessons', async () => {
+  await runTest('GET /api/v1/curriculum returns all 8 lessons', async () => {
     const r = await fetch(`${API_BASE}/curriculum`);
     assert.equal(r.status, 200);
     const j = (await r.json()) as { topics: unknown[] };
-    assert.equal(j.topics.length, 6);
+    assert.equal(j.topics.length, 8);
   });
 
   for (const tid of TOPIC_ORDER) {
@@ -1353,7 +1355,7 @@ async function main() {
   await runTest('50-request parallel mixed API burst returns 50/50 200 OK', async () => {
     const requests = Array.from({ length: 50 }, (_, i) => {
       if (i % 4 === 0) return fetch(`${API_BASE}/health`).then((r) => r.status);
-      if (i % 4 === 1) return fetch(`${API_BASE}/curriculum/${TOPIC_ORDER[i % 6]}`).then((r) => r.status);
+      if (i % 4 === 1) return fetch(`${API_BASE}/curriculum/${TOPIC_ORDER[i % TOPIC_ORDER.length]}`).then((r) => r.status);
       if (i % 4 === 2) {
         return fetch(`${API_BASE}/engine/score`, {
           method: 'POST',
@@ -1365,7 +1367,7 @@ async function main() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          topicId: TOPIC_ORDER[i % 6],
+          topicId: TOPIC_ORDER[i % TOPIC_ORDER.length],
           mode: i % 2 === 0 ? 'quiz' : 'ear',
           skillLevel: levels[i % 3],
           count: 6,
@@ -1493,6 +1495,143 @@ async function main() {
     const r = await fetch(`${API_BASE}/health`);
     const j = (await r.json()) as { timestamp: string };
     assert.ok(!Number.isNaN(new Date(j.timestamp).getTime()));
+  });
+
+  await runTest('evaluateKeyboardAnswer validates exact intervals, pitch-class chords & inversion bass', () => {
+    const exactOk = evaluateKeyboardAnswer([60, 67], {
+      expectedMidis: [60, 67],
+      matchByPitchClass: false,
+      instruction: '5a giusta',
+    });
+    assert.equal(exactOk.isCorrect, true);
+
+    const exactWrongOctave = evaluateKeyboardAnswer([60, 79], {
+      expectedMidis: [60, 67],
+      matchByPitchClass: false,
+      instruction: '5a giusta',
+    });
+    assert.equal(exactWrongOctave.isCorrect, false);
+
+    const chordPcOk = evaluateKeyboardAnswer([60, 64, 67], {
+      expectedMidis: [48, 52, 55],
+      matchByPitchClass: true,
+      instruction: 'C maggiore',
+    });
+    assert.equal(chordPcOk.isCorrect, true);
+
+    // 1st inversion C/E must have E as lowest MIDI note
+    const invOk = evaluateKeyboardAnswer([64, 67, 72], {
+      expectedMidis: [64, 67, 72],
+      matchByPitchClass: true,
+      requireExactBass: true,
+      instruction: 'C/E',
+    });
+    assert.equal(invOk.isCorrect, true);
+
+    const invWrongBass = evaluateKeyboardAnswer([60, 64, 67], {
+      expectedMidis: [64, 67, 72],
+      matchByPitchClass: true,
+      requireExactBass: true,
+      instruction: 'C/E',
+    });
+    assert.equal(invWrongBass.isCorrect, false);
+  });
+
+  await runTest('generateTargetedReviewSequence returns deterministic 5-question flash review prioritizing weak concepts', () => {
+    const profile: UserProfile = {
+      uid: 'u-review',
+      displayName: 'Review Test',
+      skillLevel: 'intermediate',
+      dailyGoalMinutes: 15,
+      dailyGoalQuestions: 10,
+      focusTopics: ['rivolti-triadi', 'accordi-settima'],
+      reminderEnabled: false,
+      reminderTime: '19:00',
+      reminderDays: [1, 3, 5],
+      totalXp: 500,
+      currentStreak: 3,
+      longestStreak: 5,
+      lastPracticeDate: '2026-04-01',
+    };
+    const sessions = [
+      {
+        id: 'sess-1',
+        userId: 'u-review',
+        topicId: 'accordi-settima' as TopicId,
+        mode: 'quiz' as PracticeMode,
+        skillLevel: 'intermediate' as SkillLevel,
+        seed: 101,
+        totalQuestions: 6,
+        correctCount: 3,
+        accuracyPct: 50,
+        avgResponseMs: 4200,
+        fastestMs: 2500,
+        totalScore: 410,
+        speedBonusTotal: 60,
+        maxStreak: 2,
+        weakConcepts: ['costruzione_settima_dom7_G', 'settima_maj7_C'],
+        completedAt: '2026-04-01T10:00:00.000Z',
+      },
+    ];
+    const planA = generateTargetedReviewSequence({ profile, masteryMap: {}, sessions, seed: 9999, count: 5 });
+    const planB = generateTargetedReviewSequence({ profile, masteryMap: {}, sessions, seed: 9999, count: 5 });
+    assert.equal(planA.questions.length, 5);
+    assert.deepEqual(planA, planB);
+    assert.equal(planA.targetedWeakCount, 2);
+    assert.ok(
+      planA.questions.some((q) => q.conceptTag === 'costruzione_settima_dom7_G' || q.conceptTag === 'settima_maj7_C'),
+      'Expected targeted review to surface weak concepts',
+    );
+  });
+
+  await runTest('Interactive keyboardAnswer specs exist across buildable quiz modules including modules 07 and 08', () => {
+    const buildableTopics: TopicId[] = ['notazione', 'intervalli', 'triadi', 'rivolti-triadi', 'accordi-settima'];
+    for (const tid of buildableTopics) {
+      const seq = generateDeterministicSequence({
+        topicId: tid,
+        mode: 'quiz',
+        skillLevel: 'intermediate',
+        count: 20,
+        seed: 2026,
+      });
+      assert.ok(
+        seq.some((q) => Boolean(q.keyboardAnswer && q.keyboardAnswer.expectedMidis.length > 0)),
+        `Expected keyboardAnswer questions in topic ${tid}`,
+      );
+    }
+  });
+
+  await runTest('Curriculum progression alignment: no unstudied modes or future-module concepts leak into earlier exercises', () => {
+    const forbiddenByTopic: Partial<Record<TopicId, RegExp[]>> = {
+      notazione: [/quinta sopra/i, /\+7\s*st/i, /unisono/i, /triade/i, /misolidi/i, /dorica/i],
+      'scala-cromatica': [/arpeggio/i, /triade/i, /toni interi/i, /misolidi/i, /dorica/i],
+      'scale-maggiori': [/lidia/i, /misolidi/i, /minore naturale/i, /dorica/i, /armonica/i],
+      'scala-minore-naturale': [/minore armonica/i, /minore dorica/i, /lidia/i, /misolidi/i],
+      'rivolti-triadi': [/settime/i, /settima/i],
+    };
+
+    for (const [tid, patterns] of Object.entries(forbiddenByTopic) as [TopicId, RegExp[]][]) {
+      for (const mode of modes) {
+        for (const skillLevel of levels) {
+          const seq = generateDeterministicSequence({
+            topicId: tid,
+            mode,
+            skillLevel,
+            count: 30,
+            seed: 4242,
+          });
+          for (const q of seq) {
+            const haystack = [q.prompt, q.subPrompt, q.explanation, ...q.options].join(' | ');
+            for (const rx of patterns) {
+              assert.ok(
+                !rx.test(haystack),
+                `Out-of-scope term ${rx} leaked into [${tid}|${mode}|${skillLevel}]: ${q.id}`,
+              );
+            }
+          }
+        }
+      }
+    }
   });
 
   // Summary output

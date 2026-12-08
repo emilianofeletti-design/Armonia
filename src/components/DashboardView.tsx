@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, BookOpen, Headphones, Play, Sparkles } from 'lucide-react';
+import { ArrowRight, BookOpen, Headphones, Play, Sparkles, Zap } from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
 import { buildDailyStudyRecommendations, toLocalIsoDate } from '../shared/learningEngine';
 import type {
@@ -17,6 +17,7 @@ interface DashboardViewProps {
   masteryMap: Partial<Record<TopicId, TopicMastery>>;
   sessions: PracticeSessionRecord[];
   onStartPractice: (topicId: TopicId, mode: PracticeMode, level?: SkillLevel) => void;
+  onStartTargetedReview: () => void;
   onOpenLesson: (topicId: TopicId) => void;
 }
 
@@ -31,11 +32,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   masteryMap,
   sessions,
   onStartPractice,
+  onStartTargetedReview,
   onOpenLesson,
 }) => {
   const recommendations = buildDailyStudyRecommendations(profile, masteryMap);
   const topRec = recommendations[0];
   const topLesson = getLessonById(topRec.topicId);
+
+  const recentWeakSet = new Set(
+    sessions.slice(0, 14).flatMap((s) => s.weakConcepts ?? []),
+  );
+  const dueReviewCount = recommendations.filter((r) => {
+    const m = masteryMap[r.topicId];
+    return Boolean(m && m.questionsAnswered > 0 && r.dueForReview);
+  }).length;
+  const flashHeadline =
+    recentWeakSet.size > 0
+      ? `${recentWeakSet.size} ${recentWeakSet.size === 1 ? 'concetto debole' : 'concetti deboli'} rilevati nelle ultime sessioni`
+      : dueReviewCount > 0
+        ? `${dueReviewCount} ${dueReviewCount === 1 ? 'modulo' : 'moduli'} pronti per il ripasso programmato`
+        : 'Riscaldamento veloce dai tuoi argomenti prioritari';
 
   const todayIso = toLocalIsoDate(new Date());
   const todayQuestions = sessions
@@ -174,7 +190,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* 6-Topic Interactive Curriculum Roadmap */}
+      {/* Ripasso Mirato dagli Errori · 5 Flashcard Strip */}
+      <section className="rounded-2xl bg-white border border-[#DCE0F2] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-xs font-semibold text-[#9E4F7E]">
+            <Zap className="w-3.5 h-3.5 shrink-0" />
+            <span>Ripasso Mirato · 5 flashcard giornaliere</span>
+          </div>
+          <h2 className="font-display text-lg font-semibold text-[#171A2B]">
+            {flashHeadline}
+          </h2>
+          <p className="text-xs sm:text-sm text-[#555C78]">
+            Sessione lampo da 5 domande selezionate automaticamente dagli errori recenti e dagli argomenti in scadenza.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onStartTargetedReview}
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#9E4F7E] text-white text-sm font-semibold hover:bg-[#88416B] active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+        >
+          <Zap className="w-4 h-4 shrink-0" />
+          <span>Avvia ripasso lampo (5)</span>
+        </button>
+      </section>
+
+      {/* 8-Topic Interactive Curriculum Roadmap */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
@@ -182,7 +222,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Programma di Teoria ed Ear Training
             </h2>
             <p className="text-sm text-[#555C78] mt-0.5">
-              Sei moduli progressivi con sequenze deterministiche senza ripetizioni sistematiche.
+              Otto moduli progressivi — dalla notazione alle settime e al circolo delle quinte — senza ripetizioni sistematiche.
             </p>
           </div>
           <p className="text-xs text-[#555C78] font-mono tabular-nums">

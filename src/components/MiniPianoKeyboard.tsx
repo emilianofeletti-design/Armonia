@@ -6,25 +6,36 @@ interface MiniPianoKeyboardProps {
   startMidi?: number; // default A3 = 57
   endMidi?: number;   // default E5 = 76
   highlightedMidis?: number[];
+  selectedMidis?: number[];
+  correctMidis?: number[];
+  wrongMidis?: number[];
   rootMidi?: number;
   interactive?: boolean;
   showLabels?: boolean;
   compact?: boolean;
+  onToggleMidi?: (midi: number) => void;
 }
 
 export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
   startMidi = 57,
   endMidi = 76,
   highlightedMidis = [],
+  selectedMidis = [],
+  correctMidis = [],
+  wrongMidis = [],
   rootMidi,
   interactive = true,
   showLabels = true,
   compact = false,
+  onToggleMidi,
 }) => {
   const [pressedMidi, setPressedMidi] = useState<number | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const pressTimerRef = useRef<number | null>(null);
   const highlightSet = new Set(highlightedMidis);
+  const selectedSet = new Set(selectedMidis);
+  const correctSet = new Set(correctMidis);
+  const wrongSet = new Set(wrongMidis);
 
   const safeStart = Math.min(startMidi, endMidi);
   const safeEnd = Math.max(startMidi, endMidi);
@@ -60,7 +71,7 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container) return;
-    const targetMidi = rootMidi ?? highlightedMidis[0];
+    const targetMidi = rootMidi ?? highlightedMidis[0] ?? correctMidis[0];
     if (targetMidi === undefined) return;
 
     const wIdx = whiteIndexByMidi.get(targetMidi) ?? whiteIndexByMidi.get(targetMidi - 1);
@@ -70,7 +81,7 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
       left: Math.max(0, targetCenter - container.clientWidth / 2),
       behavior: 'smooth',
     });
-  }, [rootMidi, highlightedMidis, whiteCount]);
+  }, [rootMidi, highlightedMidis, correctMidis, whiteCount]);
 
   const triggerNote = (midi: number) => {
     if (!interactive) return;
@@ -79,10 +90,13 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
     }
     setPressedMidi(midi);
     audioEngine.playNote(midi, 0.75, 0.24, 0);
+    if (onToggleMidi) {
+      onToggleMidi(midi);
+    }
     pressTimerRef.current = window.setTimeout(() => {
       setPressedMidi((prev) => (prev === midi ? null : prev));
       pressTimerRef.current = null;
-    }, 240);
+    }, 220);
   };
 
   return (
@@ -99,9 +113,40 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
         {/* White keys */}
         <div className="flex h-full w-full">
           {whiteKeys.map((k) => {
+            const isCorrect = correctSet.has(k.midi);
+            const isWrong = wrongSet.has(k.midi);
+            const isSelected = selectedSet.has(k.midi);
             const isHighlighted = highlightSet.has(k.midi);
             const isRoot = rootMidi === k.midi;
             const isPressed = pressedMidi === k.midi;
+
+            let bgClass = 'bg-white hover:bg-[#F6F7FC]';
+            let dotClass = '';
+            let labelClass = 'text-[#8C93AE]';
+
+            if (isCorrect) {
+              bgClass = 'bg-[#DCFCE7]';
+              dotClass = 'bg-[#0F7B55]';
+              labelClass = 'text-[#0B5B3F] font-semibold';
+            } else if (isWrong) {
+              bgClass = 'bg-[#FEE2E2]';
+              dotClass = 'bg-[#C6384B]';
+              labelClass = 'text-[#9A2535] font-semibold';
+            } else if (isSelected) {
+              bgClass = 'bg-[#DCE2FC]';
+              dotClass = 'bg-[#5562C8]';
+              labelClass = 'text-[#3945A8] font-semibold';
+            } else if (isPressed) {
+              bgClass = 'bg-[#E8ECFD]';
+            } else if (isRoot) {
+              bgClass = 'bg-[#9E4F7E]/18';
+              dotClass = 'bg-[#9E4F7E]';
+              labelClass = 'text-[#9E4F7E] font-semibold';
+            } else if (isHighlighted) {
+              bgClass = 'bg-[#5562C8]/16';
+              dotClass = 'bg-[#5562C8]';
+              labelClass = 'text-[#5562C8] font-semibold';
+            }
 
             return (
               <button
@@ -109,35 +154,14 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
                 type="button"
                 onClick={() => triggerNote(k.midi)}
                 disabled={!interactive}
+                aria-pressed={onToggleMidi ? isSelected : undefined}
                 style={{ width: `${whiteKeyWidthPct}%` }}
-                className={`relative h-full border-r border-[#E5E8F4] last:border-r-0 flex flex-col items-center justify-end pb-2.5 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-[#5562C8] ${
-                  isPressed
-                    ? 'bg-[#DCE2FC]'
-                    : isRoot
-                      ? 'bg-[#9E4F7E]/18'
-                      : isHighlighted
-                        ? 'bg-[#5562C8]/16'
-                        : 'bg-white hover:bg-[#F6F7FC]'
-                }`}
+                className={`relative h-full border-r border-[#E5E8F4] last:border-r-0 flex flex-col items-center justify-end pb-2.5 transition-colors touch-manipulation focus-visible:outline-2 focus-visible:outline-[#5562C8] ${bgClass}`}
                 aria-label={`Nota ${k.label}`}
               >
-                {(isHighlighted || isRoot) && (
-                  <span
-                    className={`mb-1 h-2 w-2 rounded-full ${
-                      isRoot ? 'bg-[#9E4F7E]' : 'bg-[#5562C8]'
-                    }`}
-                  />
-                )}
+                {dotClass && <span className={`mb-1 h-2 w-2 rounded-full ${dotClass}`} />}
                 {showLabels && (
-                  <span
-                    className={`font-mono text-[11px] font-medium leading-none ${
-                      isRoot
-                        ? 'text-[#9E4F7E] font-semibold'
-                        : isHighlighted
-                          ? 'text-[#5562C8] font-semibold'
-                          : 'text-[#8C93AE]'
-                    }`}
-                  >
+                  <span className={`font-mono text-[11px] font-medium leading-none ${labelClass}`}>
                     {k.label}
                   </span>
                 )}
@@ -154,9 +178,30 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
             if (prevWhiteIdx === undefined) return null;
             const leftPct = (prevWhiteIdx + 1) * whiteKeyWidthPct - whiteKeyWidthPct * 0.36;
             const widthPct = whiteKeyWidthPct * 0.72;
+            const isCorrect = correctSet.has(k.midi);
+            const isWrong = wrongSet.has(k.midi);
+            const isSelected = selectedSet.has(k.midi);
             const isHighlighted = highlightSet.has(k.midi);
             const isRoot = rootMidi === k.midi;
             const isPressed = pressedMidi === k.midi;
+
+            let bgClass = 'bg-[#20253A] hover:bg-[#313857]';
+            if (isCorrect) {
+              bgClass = 'bg-[#0F7B55]';
+            } else if (isWrong) {
+              bgClass = 'bg-[#C6384B]';
+            } else if (isSelected) {
+              bgClass = 'bg-[#5562C8]';
+            } else if (isPressed) {
+              bgClass = 'bg-[#6F7CE0]';
+            } else if (isRoot) {
+              bgClass = 'bg-[#9E4F7E]';
+            } else if (isHighlighted) {
+              bgClass = 'bg-[#5562C8]';
+            }
+
+            const showBlackLabel =
+              showLabels && (isCorrect || isWrong || isSelected || isHighlighted || isRoot);
 
             return (
               <button
@@ -164,19 +209,12 @@ export const MiniPianoKeyboard: React.FC<MiniPianoKeyboardProps> = ({
                 type="button"
                 onClick={() => triggerNote(k.midi)}
                 disabled={!interactive}
+                aria-pressed={onToggleMidi ? isSelected : undefined}
                 style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                className={`absolute top-0 z-10 h-[58%] rounded-b-lg flex flex-col items-center justify-end pb-2 transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-[#5562C8] ${
-                  isPressed
-                    ? 'bg-[#6F7CE0]'
-                    : isRoot
-                      ? 'bg-[#9E4F7E]'
-                      : isHighlighted
-                        ? 'bg-[#5562C8]'
-                        : 'bg-[#20253A] hover:bg-[#313857]'
-                }`}
+                className={`absolute top-0 z-10 h-[58%] rounded-b-lg flex flex-col items-center justify-end pb-2 transition-colors shadow-xs focus-visible:outline-2 focus-visible:outline-[#5562C8] ${bgClass}`}
                 aria-label={`Nota ${k.label}`}
               >
-                {(isHighlighted || isRoot) && (
+                {showBlackLabel && (
                   <span className="font-mono text-[10px] text-white font-semibold leading-none">
                     {k.label}
                   </span>

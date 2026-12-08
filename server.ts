@@ -218,6 +218,8 @@ const topicIdEnum = z.enum([
   'scala-minore-naturale',
   'intervalli',
   'triadi',
+  'rivolti-triadi',
+  'accordi-settima',
 ]);
 
 const sequenceBodySchema = z.object({
@@ -256,14 +258,6 @@ async function startServer() {
   const PORT = 3000;
 
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '64kb' }));
-  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
-    if (err instanceof SyntaxError && 'body' in err) {
-      res.status(400).json({ error: 'Payload JSON non valido.' });
-      return;
-    }
-    next(err);
-  });
 
   // Security headers compatible with iframe preview
   app.use((_req, res, next) => {
@@ -274,6 +268,23 @@ async function startServer() {
 
   const api = express.Router();
   api.use(apiRateLimiter);
+  api.use(express.json({ limit: '64kb' }));
+  api.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    const bodyErr = err as { type?: string; status?: number; statusCode?: number };
+    if (
+      bodyErr?.type === 'entity.too.large' ||
+      bodyErr?.status === 413 ||
+      bodyErr?.statusCode === 413
+    ) {
+      res.status(413).json({ error: 'Payload troppo grande (limite massimo 64 KB).' });
+      return;
+    }
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Payload JSON non valido.' });
+      return;
+    }
+    next(err);
+  });
 
   api.get('/health', (_req, res) => {
     res.json({
@@ -477,6 +488,16 @@ async function startServer() {
     } catch {
       res.status(502).json({ error: 'Errore di comunicazione con Firestore.' });
     }
+  });
+
+  api.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const status =
+      typeof (err as { status?: unknown })?.status === 'number'
+        ? (err as { status: number }).status
+        : 500;
+    res.status(status >= 400 && status < 600 ? status : 500).json({
+      error: status === 413 ? 'Payload troppo grande (limite massimo 64 KB).' : 'Errore interno del servizio API.',
+    });
   });
 
   app.use('/api/v1', api);

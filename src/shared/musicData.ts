@@ -186,6 +186,124 @@ export const CONCRETE_TRIADS: ConcreteTriad[] = [
   { root: 'Eb', rootMidi: 63, quality: 'minor', symbol: 'Ebm', notes: ['Eb', 'Gb', 'Bb'], difficulty: 3 },
 ];
 
+export type SeventhQuality = 'maj7' | 'dom7' | 'min7' | 'halfDim7' | 'dim7';
+
+export interface SeventhChordDefinition {
+  quality: SeventhQuality;
+  italianName: string;
+  symbolSuffix: string;
+  semitones: [number, number, number, number];
+  structureLabel: string;
+  character: string;
+  difficulty: 1 | 2 | 3;
+}
+
+export const SEVENTH_TYPES: SeventhChordDefinition[] = [
+  {
+    quality: 'maj7',
+    italianName: 'Settima Maggiore (Maj7)',
+    symbolSuffix: 'maj7',
+    semitones: [0, 4, 7, 11],
+    structureLabel: 'Triade Maggiore + 7ª maggiore (0 - 4 - 7 - 11)',
+    character: 'Luminoso, sofisticato e disteso',
+    difficulty: 1,
+  },
+  {
+    quality: 'dom7',
+    italianName: 'Settima di Dominante (7)',
+    symbolSuffix: '7',
+    semitones: [0, 4, 7, 10],
+    structureLabel: 'Triade Maggiore + 7ª minore (0 - 4 - 7 - 10)',
+    character: 'Energico, bluesy e fortemente risolutivo',
+    difficulty: 1,
+  },
+  {
+    quality: 'min7',
+    italianName: 'Minore Settima (m7)',
+    symbolSuffix: 'm7',
+    semitones: [0, 3, 7, 10],
+    structureLabel: 'Triade Minore + 7ª minore (0 - 3 - 7 - 10)',
+    character: 'Morbido, caldo e jazzistico',
+    difficulty: 1,
+  },
+  {
+    quality: 'halfDim7',
+    italianName: 'Semidiminuito (m7b5)',
+    symbolSuffix: 'm7b5',
+    semitones: [0, 3, 6, 10],
+    structureLabel: 'Triade Diminuita + 7ª minore (0 - 3 - 6 - 10)',
+    character: 'Sospeso, malinconico e di passaggio (II grado minore)',
+    difficulty: 2,
+  },
+  {
+    quality: 'dim7',
+    italianName: 'Settima Diminuita (°7)',
+    symbolSuffix: '°7',
+    semitones: [0, 3, 6, 9],
+    structureLabel: 'Tre 3ª minori sovrapposte (0 - 3 - 6 - 9)',
+    character: 'Simmetrico, drammatico e ad alta tensione',
+    difficulty: 3,
+  },
+];
+
+export interface ConcreteSeventhChord {
+  root: string;
+  rootMidi: number;
+  quality: SeventhQuality;
+  symbol: string;
+  notes: [string, string, string, string];
+  difficulty: 1 | 2 | 3;
+}
+
+export const CONCRETE_SEVENTHS: ConcreteSeventhChord[] = [
+  { root: 'C', rootMidi: 60, quality: 'maj7', symbol: 'Cmaj7', notes: ['C', 'E', 'G', 'B'], difficulty: 1 },
+  { root: 'C', rootMidi: 60, quality: 'dom7', symbol: 'C7', notes: ['C', 'E', 'G', 'Bb'], difficulty: 1 },
+  { root: 'C', rootMidi: 60, quality: 'min7', symbol: 'Cm7', notes: ['C', 'Eb', 'G', 'Bb'], difficulty: 1 },
+  { root: 'C', rootMidi: 60, quality: 'halfDim7', symbol: 'Cm7b5', notes: ['C', 'Eb', 'Gb', 'Bb'], difficulty: 2 },
+  { root: 'C', rootMidi: 60, quality: 'dim7', symbol: 'C°7', notes: ['C', 'Eb', 'Gb', 'Bbb'], difficulty: 3 },
+  { root: 'G', rootMidi: 55, quality: 'maj7', symbol: 'Gmaj7', notes: ['G', 'B', 'D', 'F#'], difficulty: 1 },
+  { root: 'G', rootMidi: 55, quality: 'dom7', symbol: 'G7', notes: ['G', 'B', 'D', 'F'], difficulty: 1 },
+  { root: 'G', rootMidi: 55, quality: 'min7', symbol: 'Gm7', notes: ['G', 'Bb', 'D', 'F'], difficulty: 1 },
+  { root: 'D', rootMidi: 62, quality: 'maj7', symbol: 'Dmaj7', notes: ['D', 'F#', 'A', 'C#'], difficulty: 2 },
+  { root: 'D', rootMidi: 62, quality: 'dom7', symbol: 'D7', notes: ['D', 'F#', 'A', 'C'], difficulty: 1 },
+  { root: 'D', rootMidi: 62, quality: 'min7', symbol: 'Dm7', notes: ['D', 'F', 'A', 'C'], difficulty: 1 },
+  { root: 'D', rootMidi: 62, quality: 'halfDim7', symbol: 'Dm7b5', notes: ['D', 'F', 'Ab', 'C'], difficulty: 2 },
+  { root: 'F', rootMidi: 53, quality: 'maj7', symbol: 'Fmaj7', notes: ['F', 'A', 'C', 'E'], difficulty: 1 },
+  { root: 'F', rootMidi: 53, quality: 'dom7', symbol: 'F7', notes: ['F', 'A', 'C', 'Eb'], difficulty: 1 },
+  { root: 'F', rootMidi: 53, quality: 'min7', symbol: 'Fm7', notes: ['F', 'Ab', 'C', 'Eb'], difficulty: 2 },
+  { root: 'A', rootMidi: 57, quality: 'dom7', symbol: 'A7', notes: ['A', 'C#', 'E', 'G'], difficulty: 1 },
+  { root: 'A', rootMidi: 57, quality: 'min7', symbol: 'Am7', notes: ['A', 'C', 'E', 'G'], difficulty: 1 },
+  { root: 'A', rootMidi: 57, quality: 'halfDim7', symbol: 'Am7b5', notes: ['A', 'C', 'Eb', 'G'], difficulty: 2 },
+  { root: 'B', rootMidi: 59, quality: 'halfDim7', symbol: 'Bm7b5', notes: ['B', 'D', 'F', 'A'], difficulty: 2 },
+  { root: 'B', rootMidi: 59, quality: 'dim7', symbol: 'B°7', notes: ['B', 'D', 'F', 'Ab'], difficulty: 3 },
+  { root: 'E', rootMidi: 64, quality: 'min7', symbol: 'Em7', notes: ['E', 'G', 'B', 'D'], difficulty: 1 },
+  { root: 'E', rootMidi: 64, quality: 'dom7', symbol: 'E7', notes: ['E', 'G#', 'B', 'D'], difficulty: 2 },
+  { root: 'Bb', rootMidi: 58, quality: 'maj7', symbol: 'Bbmaj7', notes: ['Bb', 'D', 'F', 'A'], difficulty: 3 },
+  { root: 'Eb', rootMidi: 63, quality: 'maj7', symbol: 'Ebmaj7', notes: ['Eb', 'G', 'Bb', 'D'], difficulty: 3 },
+];
+
+export interface CircleOfFifthsEntry {
+  major: string;
+  minor: string;
+  fifthsStep: number;
+  accidentalsLabel: string;
+  dominantOf: string;
+  difficulty: 1 | 2 | 3;
+}
+
+export const CIRCLE_OF_FIFTHS: CircleOfFifthsEntry[] = [
+  { major: 'C', minor: 'Am', fifthsStep: 0, accidentalsLabel: '0 alterazioni', dominantOf: 'F', difficulty: 1 },
+  { major: 'G', minor: 'Em', fifthsStep: 1, accidentalsLabel: '1# (F#)', dominantOf: 'C', difficulty: 1 },
+  { major: 'D', minor: 'Bm', fifthsStep: 2, accidentalsLabel: '2# (F#, C#)', dominantOf: 'G', difficulty: 1 },
+  { major: 'A', minor: 'F#m', fifthsStep: 3, accidentalsLabel: '3# (F#, C#, G#)', dominantOf: 'D', difficulty: 2 },
+  { major: 'E', minor: 'C#m', fifthsStep: 4, accidentalsLabel: '4# (F#, C#, G#, D#)', dominantOf: 'A', difficulty: 2 },
+  { major: 'B', minor: 'G#m', fifthsStep: 5, accidentalsLabel: '5#', dominantOf: 'E', difficulty: 3 },
+  { major: 'F', minor: 'Dm', fifthsStep: -1, accidentalsLabel: '1b (Bb)', dominantOf: 'Bb', difficulty: 1 },
+  { major: 'Bb', minor: 'Gm', fifthsStep: -2, accidentalsLabel: '2b (Bb, Eb)', dominantOf: 'Eb', difficulty: 2 },
+  { major: 'Eb', minor: 'Cm', fifthsStep: -3, accidentalsLabel: '3b (Bb, Eb, Ab)', dominantOf: 'Ab', difficulty: 2 },
+  { major: 'Ab', minor: 'Fm', fifthsStep: -4, accidentalsLabel: '4b (Bb, Eb, Ab, Db)', dominantOf: 'Db', difficulty: 3 },
+];
+
 export function midiToFrequency(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
@@ -204,6 +322,8 @@ export const TOPIC_ORDER: TopicId[] = [
   'scala-minore-naturale',
   'intervalli',
   'triadi',
+  'rivolti-triadi',
+  'accordi-settima',
 ];
 
 export const CURRICULUM_LESSONS: TopicLesson[] = [
@@ -319,12 +439,12 @@ export const CURRICULUM_LESSONS: TopicLesson[] = [
     order: 3,
     title: 'Le Scale Maggiori',
     shortTitle: 'Scale Maggiori',
-    subtitle: 'Costruzione tramite formula T–T–S–T–T–T–S, gradi e circolo delle quinte.',
+    subtitle: 'Costruzione tramite formula T–T–S–T–T–T–S, gradi diatonici e ordine di diesis e bemolli.',
     estimatedMinutes: 8,
     accentHue: 'plum',
     summary:
       'Ogni scala maggiore segue un’unica sequenza invariabile di toni (T) e semitoni (S) a partire dalla tonica, generando un carattere luminoso e risolutivo.',
-    earTrainingFocus: 'Riconoscere il colore della scala maggiore rispetto a scale minori o modali e individuare il grado udito.',
+    earTrainingFocus: 'Riconoscere la Scala Maggiore corretta (T–T–S–T–T–T–S) da eventuali gradi alterati e individuare dove si ferma la scala (3°, 5°, 7° sensibile o ottava).',
     sections: [
       {
         heading: 'La formula universale T–T–S–T–T–T–S',
@@ -375,7 +495,7 @@ export const CURRICULUM_LESSONS: TopicLesson[] = [
     accentHue: 'indigo',
     summary:
       'La scala minore naturale (modo Eolio) condivide esattamente le stesse note della sua relativa maggiore, ma inizia sul 6° grado, creando un’atmosfera più introspettiva e malinconica.',
-    earTrainingFocus: 'Distinguere istantaneamente scala Maggiore vs Minore Naturale e percepire la 3ª minore e la 6ª minore.',
+    earTrainingFocus: 'Distinguere a orecchio Scala Minore Naturale e Scala Maggiore (ascendenti e discendenti) e riconoscere i gradi caratteristici b3, b6 e b7.',
     sections: [
       {
         heading: 'Formula T–S–T–T–S–T–T e gradi abbassati',
@@ -516,6 +636,102 @@ export const CURRICULUM_LESSONS: TopicLesson[] = [
         ['Minore', 'Cm', '0 – 3 – 7', 'C – Eb – G'],
         ['Aumentata', 'C+', '0 – 4 – 8', 'C – E – G#'],
         ['Diminuita', 'C°', '0 – 3 – 6', 'C – Eb – Gb'],
+      ],
+    },
+  },
+  {
+    id: 'rivolti-triadi',
+    order: 7,
+    title: 'Rivolti delle Triadi',
+    shortTitle: 'Rivolti',
+    subtitle: 'Stato fondamentale, 1° rivolto (3ª al basso) e 2° rivolto (5ª al basso) per collegamenti fluidi.',
+    estimatedMinutes: 8,
+    accentHue: 'plum',
+    summary:
+      'Rivolgere una triade significa cambiare la nota più grave (il basso) mantenendo le stesse tre note dell’accordo. I rivolti permettono una condotta delle voci lineare e sigle slash come C/E e C/G.',
+    earTrainingFocus: 'Distinguere all’ascolto la stabilità dello stato fondamentale rispetto al 1° rivolto (più morbido) e al 2° rivolto (più sospeso).',
+    sections: [
+      {
+        heading: 'Stato fondamentale, 1° rivolto e 2° rivolto',
+        body: 'In una triade a 3 suoni esistono 3 posizioni: stato fondamentale (Fondamentale al basso), 1° rivolto o accordo di sesta (3ª al basso, es. C/E = E–G–C) e 2° rivolto o quarta e sesta (5ª al basso, es. C/G = G–C–E).',
+        formula: 'Fondamentale: 1-3-5 · 1° Rivolto (6): 3-5-1 · 2° Rivolto (6/4): 5-1-3',
+        interactiveExample: {
+          label: 'Ascolta C Maggiore in 1° rivolto (E4 – G4 – C5)',
+          caption: 'Stesse note di Do maggiore ma con la 3ª (Mi) al basso: C/E',
+          audioPrompt: {
+            kind: 'chord',
+            midiNotes: [64, 67, 72],
+            playbackStyle: 'arpeggio',
+          },
+          highlightMidi: [64, 67, 72],
+        },
+      },
+      {
+        heading: 'Come riconoscere subito il rivolto sulla tastiera',
+        body: 'Osserva dove si trova l’intervallo di 4ª giusta (5 semitoni): in stato fondamentale non c’è nessuna 4ª tra note adiacenti; nel 1° rivolto la 4ª è in alto (tra 5ª e tonica); nel 2° rivolto la 4ª è in basso (tra 5ª e tonica).',
+        keyPoints: [
+          'La nota al basso determina sempre il rivolto (non l’ordine delle voci superiori).',
+          'Notazione moderna "slash": C/E = C in 1° rivolto, C/G = C in 2° rivolto.',
+          'Il 2° rivolto crea tensione cadenzale che spesso risolve sulla dominante.',
+        ],
+      },
+    ],
+    quickReference: {
+      headers: ['Posizione', 'Nota al basso', 'Sigla su C', 'Note dal basso'],
+      rows: [
+        ['Stato fondamentale', 'Fondamentale (1ª)', 'C', 'C – E – G'],
+        ['1° Rivolto (6)', 'Terza (3ª)', 'C/E', 'E – G – C'],
+        ['2° Rivolto (6/4)', 'Quinta (5ª)', 'C/G', 'G – C – E'],
+        ['1° Rivolto minore (6)', 'Terza minore (b3)', 'Am/C', 'C – E – A'],
+        ['2° Rivolto minore (6/4)', 'Quinta (5ª)', 'Am/E', 'E – A – C'],
+      ],
+    },
+  },
+  {
+    id: 'accordi-settima',
+    order: 8,
+    title: 'Accordi di Settima e Circolo delle Quinte',
+    shortTitle: 'Settime & Quinte',
+    subtitle: 'Quadriadi Maj7, 7, m7, m7b5 e °7, tensione armonica e orientamento nel Circolo delle Quinte.',
+    estimatedMinutes: 10,
+    accentHue: 'indigo',
+    summary:
+      'Aggiungendo un’ulteriore terza sopra la quinta di una triade nascono gli accordi di settima (quadriadi), essenziali nel jazz, pop e musica classica. Il Circolo delle Quinte organizza tutte le tonalità e le cadenze V7 → I.',
+    earTrainingFocus: 'Riconoscere il colore timbrico di Maj7, Dominante 7, Minore 7, Semidiminuito e Diminuito 7 in arpeggio e blocco armonico.',
+    sections: [
+      {
+        heading: 'Le cinque famiglie di accordi di settima',
+        body: 'Combinando la qualità della triade (Maggiore, Minore, Diminuita) con il tipo di settima (Maggiore = 11 ST, Minore = 10 ST, Diminuita = 9 ST) si ottengono le 5 quadriadi fondamentali.',
+        formula: 'Maj7: 0-4-7-11 · 7: 0-4-7-10 · m7: 0-3-7-10 · m7b5: 0-3-6-10 · °7: 0-3-6-9',
+        interactiveExample: {
+          label: 'Ascolta Do Settima Maggiore (Cmaj7: C–E–G–B)',
+          caption: 'Triade di Do maggiore + 7ª maggiore Si (11 semitoni dalla tonica)',
+          audioPrompt: {
+            kind: 'chord',
+            midiNotes: [60, 64, 67, 71],
+            playbackStyle: 'arpeggio',
+          },
+          highlightMidi: [60, 64, 67, 71],
+        },
+      },
+      {
+        heading: 'Circolo delle Quinte e cadenza V7 → I',
+        body: 'Muovendosi in senso orario sul Circolo delle Quinte (C → G → D → A → E → B) si sale di quinta giusta aggiungendo un diesis; in senso antiorario (C → F → Bb → Eb → Ab) si scende di quinta (o sale di quarta) aggiungendo un bemolle. L’accordo di settima di dominante (V7) contiene un tritono interno tra 3ª e 7ª che spinge naturalmente a risolvere sulla tonica (I).',
+        keyPoints: [
+          'G7 (G–B–D–F) risolve naturalmente su C (o Cmaj7): B sale a C, F scende a E.',
+          'Il tritono tra 3ª e b7 rende l’accordo di dominante il motore dell’armonia tonale.',
+          'In una scala maggiore gli accordi di settima diatonici sono: Imaj7, IIm7, IIIm7, IVmaj7, V7, VIm7, VIIm7b5.',
+        ],
+      },
+    ],
+    quickReference: {
+      headers: ['Accordo', 'Sigla', 'Formula semitoni', 'Esempio su C'],
+      rows: [
+        ['Settima Maggiore', 'Cmaj7', '0 – 4 – 7 – 11', 'C – E – G – B'],
+        ['Settima di Dominante', 'C7', '0 – 4 – 7 – 10', 'C – E – G – Bb'],
+        ['Minore Settima', 'Cm7', '0 – 3 – 7 – 10', 'C – Eb – G – Bb'],
+        ['Semidiminuito', 'Cm7b5', '0 – 3 – 6 – 10', 'C – Eb – Gb – Bb'],
+        ['Settima Diminuita', 'C°7', '0 – 3 – 6 – 9', 'C – Eb – Gb – Bbb'],
       ],
     },
   },

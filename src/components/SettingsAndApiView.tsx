@@ -47,7 +47,7 @@ const WEEKDAYS = [
 const API_ENDPOINTS = [
   { method: 'GET', path: '/api/v1/health', auth: 'Pubblica', desc: 'Stato operativo del servizio API.' },
   { method: 'GET', path: '/api/v1/openapi.json', auth: 'Pubblica', desc: 'Specifica OpenAPI 3.0.3 completa.' },
-  { method: 'GET', path: '/api/v1/curriculum', auth: 'Pubblica', desc: 'I 6 moduli di teoria musicale ed ear training.' },
+  { method: 'GET', path: '/api/v1/curriculum', auth: 'Pubblica', desc: 'Gli 8 moduli di teoria musicale ed ear training.' },
   {
     method: 'GET',
     path: '/api/v1/curriculum/:topicId',

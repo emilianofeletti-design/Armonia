@@ -44,6 +44,7 @@ function ArmoniaApp() {
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('quiz');
   const [practiceLevel, setPracticeLevel] = useState<SkillLevel>(store.profile.skillLevel);
   const [autoStartSignal, setAutoStartSignal] = useState<number>(0);
+  const [targetedReviewSignal, setTargetedReviewSignal] = useState<number>(0);
 
   const isOnline = useOnlineStatus();
   const storeRef = useRef(store);
@@ -110,6 +111,12 @@ function ArmoniaApp() {
     },
     [],
   );
+
+  const handleStartTargetedReview = useCallback(() => {
+    setTargetedReviewSignal((n) => n + 1);
+    setActiveTab('practice');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   const handleOpenLesson = useCallback((topicId: TopicId) => {
     setSelectedLessonTopic(topicId);
@@ -255,6 +262,7 @@ function ArmoniaApp() {
             masteryMap={store.masteryMap}
             sessions={store.sessions}
             onStartPractice={handleStartPractice}
+            onStartTargetedReview={handleStartTargetedReview}
             onOpenLesson={handleOpenLesson}
           />
         )}
@@ -269,10 +277,12 @@ function ArmoniaApp() {
 
         {activeTab === 'practice' && (
           <PracticeView
+            profile={store.profile}
             initialTopicId={practiceTopic}
             initialMode={practiceMode}
             initialLevel={practiceLevel}
             autoStartSignal={autoStartSignal}
+            targetedReviewSignal={targetedReviewSignal}
             masteryMap={store.masteryMap}
             sessions={store.sessions}
             onSessionComplete={handleSessionComplete}

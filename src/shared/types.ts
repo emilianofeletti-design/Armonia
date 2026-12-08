@@ -4,10 +4,15 @@ export type TopicId =
   | 'scale-maggiori'
   | 'scala-minore-naturale'
   | 'intervalli'
-  | 'triadi';
+  | 'triadi'
+  | 'rivolti-triadi'
+  | 'accordi-settima';
 
 export type SkillLevel = 'beginner' | 'intermediate' | 'advanced';
 export type PracticeMode = 'quiz' | 'ear';
+export type AnswerInputMode = 'choice' | 'keyboard';
+export type InstrumentTimbre = 'piano' | 'guitar' | 'synth';
+export type OctaveShift = -12 | 0 | 12;
 
 export interface NoteInfo {
   pitchClass: number; // 0 = C ... 11 = B
@@ -34,6 +39,14 @@ export interface VisualHint {
   formulaText?: string;
 }
 
+export interface KeyboardAnswerSpec {
+  expectedMidis: number[];
+  matchByPitchClass?: boolean;
+  requireExactBass?: boolean;
+  anchorMidi?: number;
+  instruction: string;
+}
+
 export interface MusicQuestion {
   id: string;
   signatureHash: string;
@@ -49,6 +62,7 @@ export interface MusicQuestion {
   audioPrompt?: AudioPrompt;
   visualHint?: VisualHint;
   revealKeyboardMidi?: number[];
+  keyboardAnswer?: KeyboardAnswerSpec;
   parMs: number;
 }
 

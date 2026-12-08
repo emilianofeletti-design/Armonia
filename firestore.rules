@@ -38,7 +38,9 @@ service cloud.firestore {
         'scale-maggiori',
         'scala-minore-naturale',
         'intervalli',
-        'triadi'
+        'triadi',
+        'rivolti-triadi',
+        'accordi-settima'
       ];
     }
 

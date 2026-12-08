@@ -1,8 +1,40 @@
 import { midiToFrequency } from '../shared/musicData';
-import type { AudioPrompt } from '../shared/types';
+import type { AudioPrompt, InstrumentTimbre, OctaveShift } from '../shared/types';
+
+const AUDIO_PREFS_KEY = 'armonia_audio_prefs_v1';
+
+interface AudioPrefs {
+  timbre: InstrumentTimbre;
+  octaveShift: OctaveShift;
+}
+
+function loadAudioPrefs(): AudioPrefs {
+  if (typeof window === 'undefined') return { timbre: 'piano', octaveShift: 0 };
+  try {
+    const raw = localStorage.getItem(AUDIO_PREFS_KEY);
+    if (!raw) return { timbre: 'piano', octaveShift: 0 };
+    const parsed = JSON.parse(raw) as Partial<AudioPrefs>;
+    const timbre: InstrumentTimbre =
+      parsed.timbre === 'guitar' || parsed.timbre === 'synth' ? parsed.timbre : 'piano';
+    const octaveShift: OctaveShift =
+      parsed.octaveShift === -12 || parsed.octaveShift === 12 ? parsed.octaveShift : 0;
+    return { timbre, octaveShift };
+  } catch {
+    return { timbre: 'piano', octaveShift: 0 };
+  }
+}
+
+function saveAudioPrefs(prefs: AudioPrefs): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(AUDIO_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 /**
- * Pure Web Audio API polyphonic felt-piano synthesizer.
+ * Pure Web Audio API polyphonic multi-timbre synthesizer (Piano, Guitar, Synth).
  * 100% open-source, zero external samples, works reliably offline on mobile & desktop.
  */
 class MusicAudioEngine {
@@ -10,6 +42,25 @@ class MusicAudioEngine {
   private activeTimeouts: number[] = [];
   private activeOscillators: OscillatorNode[] = [];
   private activeBusGains: GainNode[] = [];
+  private prefs: AudioPrefs = loadAudioPrefs();
+
+  public getTimbre(): InstrumentTimbre {
+    return this.prefs.timbre;
+  }
+
+  public setTimbre(timbre: InstrumentTimbre): void {
+    this.prefs = { ...this.prefs, timbre };
+    saveAudioPrefs(this.prefs);
+  }
+
+  public getOctaveShift(): OctaveShift {
+    return this.prefs.octaveShift;
+  }
+
+  public setOctaveShift(octaveShift: OctaveShift): void {
+    this.prefs = { ...this.prefs, octaveShift };
+    saveAudioPrefs(this.prefs);
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -51,11 +102,18 @@ class MusicAudioEngine {
     this.activeOscillators = [];
   }
 
-  public playNote(midi: number, durationSec = 0.85, gainLevel = 0.24, delaySec = 0): void {
+  public playNote(
+    midi: number,
+    durationSec = 0.85,
+    gainLevel = 0.24,
+    delaySec = 0,
+    timbreOverride?: InstrumentTimbre,
+  ): void {
     if (!Number.isFinite(midi) || !Number.isFinite(durationSec) || durationSec <= 0) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
 
+    const timbre = timbreOverride ?? this.prefs.timbre;
     const clampedMidi = Math.max(21, Math.min(108, midi));
     const now = ctx.currentTime + Math.max(0, delaySec);
     const freq = midiToFrequency(clampedMidi);
@@ -63,91 +121,144 @@ class MusicAudioEngine {
     const masterGain = ctx.createGain();
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(Math.min(freq * 6, 4800), now);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(freq * 1.8, 520), now + durationSec);
 
-    masterGain.gain.setValueAtTime(0.0001, now);
-    masterGain.gain.linearRampToValueAtTime(gainLevel, now + 0.014);
-    masterGain.gain.exponentialRampToValueAtTime(gainLevel * 0.45, now + Math.min(0.24, durationSec * 0.4));
-    masterGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec + 0.14);
+    let partials: { mult: number; detune?: number; type: OscillatorType; amp: number }[];
 
-    // Warm harmonic blend: fundamental + 2nd + 3rd partial
-    const partials: { mult: number; type: OscillatorType; amp: number }[] = [
-      { mult: 1, type: 'triangle', amp: 0.72 },
-      { mult: 2, type: 'sine', amp: 0.22 },
-      { mult: 3, type: 'sine', amp: 0.06 },
-    ];
+    if (timbre === 'guitar') {
+      // Acoustic nylon-plucked profile: crisp fast attack + quick brightness decay
+      filter.frequency.setValueAtTime(Math.min(freq * 9, 6400), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(freq * 1.4, 420), now + Math.min(0.45, durationSec * 0.7));
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.linearRampToValueAtTime(gainLevel * 1.05, now + 0.005);
+      masterGain.gain.exponentialRampToValueAtTime(gainLevel * 0.34, now + Math.min(0.18, durationSec * 0.35));
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec + 0.12);
+      partials = [
+        { mult: 1, type: 'sawtooth', amp: 0.42 },
+        { mult: 1, type: 'triangle', amp: 0.45 },
+        { mult: 2, type: 'sine', amp: 0.13 },
+      ];
+    } else if (timbre === 'synth') {
+      // Warm soft analog pad: smooth attack, gentle detuned warmth, sustained tone
+      filter.frequency.setValueAtTime(Math.min(freq * 4.2, 3400), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(freq * 2.1, 680), now + durationSec);
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.linearRampToValueAtTime(gainLevel * 0.9, now + 0.028);
+      masterGain.gain.exponentialRampToValueAtTime(gainLevel * 0.68, now + Math.max(0.12, durationSec * 0.72));
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec + 0.22);
+      partials = [
+        { mult: 1, detune: -5, type: 'sawtooth', amp: 0.32 },
+        { mult: 1, detune: 5, type: 'triangle', amp: 0.48 },
+        { mult: 2, type: 'sine', amp: 0.2 },
+      ];
+    } else {
+      // Warm felt-piano default
+      filter.frequency.setValueAtTime(Math.min(freq * 6, 4800), now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(freq * 1.8, 520), now + durationSec);
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.linearRampToValueAtTime(gainLevel, now + 0.014);
+      masterGain.gain.exponentialRampToValueAtTime(gainLevel * 0.45, now + Math.min(0.24, durationSec * 0.4));
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec + 0.14);
+      partials = [
+        { mult: 1, type: 'triangle', amp: 0.72 },
+        { mult: 2, type: 'sine', amp: 0.22 },
+        { mult: 3, type: 'sine', amp: 0.06 },
+      ];
+    }
 
     filter.connect(masterGain);
     masterGain.connect(ctx.destination);
     this.activeBusGains.push(masterGain);
 
-    for (const p of partials) {
+    for (let idx = 0; idx < partials.length; idx++) {
+      const p = partials[idx];
       const osc = ctx.createOscillator();
       const oscGain = ctx.createGain();
       osc.type = p.type;
       osc.frequency.setValueAtTime(freq * p.mult, now);
+      if (p.detune) {
+        osc.detune.setValueAtTime(p.detune, now);
+      }
       oscGain.gain.setValueAtTime(p.amp, now);
       osc.connect(oscGain);
       oscGain.connect(filter);
       osc.start(now);
-      osc.stop(now + durationSec + 0.18);
+      osc.stop(now + durationSec + 0.24);
       this.activeOscillators.push(osc);
       osc.onended = () => {
         this.activeOscillators = this.activeOscillators.filter((o) => o !== osc);
-        if (p.mult === 1) {
+        if (idx === 0) {
           this.activeBusGains = this.activeBusGains.filter((g) => g !== masterGain);
         }
       };
     }
   }
 
-  public playAudioPrompt(prompt: AudioPrompt): number {
+  public playChord(midis: number[], arpeggio = false): number {
+    this.stopAll();
+    if (!midis.length) return 0;
+    const sorted = [...midis].sort((a, b) => a - b);
+    if (arpeggio) {
+      sorted.forEach((m, i) => this.playNote(m, 0.9, 0.2, 0.02 + i * 0.18));
+      const chordStart = 0.02 + sorted.length * 0.18 + 0.1;
+      sorted.forEach((m) => this.playNote(m, 1.0, 0.16, chordStart));
+      return Math.round((chordStart + 1.0) * 1000);
+    }
+    sorted.forEach((m) => this.playNote(m, 1.15, 0.18, 0.02));
+    return 1200;
+  }
+
+  public playAudioPrompt(prompt: AudioPrompt, applyOctaveShift = true): number {
     this.stopAll();
     const ctx = this.ensureContext();
     if (!ctx || !Array.isArray(prompt.midiNotes) || prompt.midiNotes.length === 0) return 0;
 
-    const { kind, midiNotes, playbackStyle, tempoBpm = 120 } = prompt;
+    const shift = applyOctaveShift ? this.prefs.octaveShift : 0;
+    const shiftedNotes = prompt.midiNotes.map((m) => {
+      const candidate = m + shift;
+      // Keep notes in comfortable audible register (C2..C7)
+      return candidate < 36 || candidate > 96 ? m : candidate;
+    });
+
+    const { kind, playbackStyle, tempoBpm = 120 } = prompt;
     const stepSec = 60 / tempoBpm;
 
     if (kind === 'note') {
-      this.playNote(midiNotes[0], 1.1, 0.28, 0.02);
+      this.playNote(shiftedNotes[0], 1.1, 0.28, 0.02);
       return 1150;
     }
 
     if (kind === 'interval') {
       if (playbackStyle === 'harmonic') {
-        midiNotes.forEach((m) => this.playNote(m, 1.35, 0.2, 0.02));
+        shiftedNotes.forEach((m) => this.playNote(m, 1.35, 0.2, 0.02));
         return 1400;
       }
-      const notes = playbackStyle === 'melodic-down' ? [...midiNotes] : [...midiNotes];
-      notes.forEach((m, i) => {
+      shiftedNotes.forEach((m, i) => {
         this.playNote(m, 0.8, 0.25, 0.03 + i * 0.52);
       });
-      return Math.round((notes.length * 0.52 + 0.5) * 1000);
+      return Math.round((shiftedNotes.length * 0.52 + 0.5) * 1000);
     }
 
     if (kind === 'scale') {
-      midiNotes.forEach((m, i) => {
-        const isLast = i === midiNotes.length - 1;
+      shiftedNotes.forEach((m, i) => {
+        const isLast = i === shiftedNotes.length - 1;
         this.playNote(m, isLast ? 0.9 : Math.max(0.32, stepSec * 0.92), 0.22, 0.03 + i * (stepSec * 0.72));
       });
-      return Math.round((midiNotes.length * stepSec * 0.72 + 0.6) * 1000);
+      return Math.round((shiftedNotes.length * stepSec * 0.72 + 0.6) * 1000);
     }
 
     // Chord
     if (playbackStyle === 'arpeggio') {
-      midiNotes.forEach((m, i) => {
+      shiftedNotes.forEach((m, i) => {
         this.playNote(m, 1.1, 0.19, 0.03 + i * 0.26);
       });
-      const chordStart = 0.03 + midiNotes.length * 0.26 + 0.14;
-      midiNotes.forEach((m) => {
+      const chordStart = 0.03 + shiftedNotes.length * 0.26 + 0.14;
+      shiftedNotes.forEach((m) => {
         this.playNote(m, 1.25, 0.16, chordStart);
       });
       return Math.round((chordStart + 1.2) * 1000);
     }
 
-    midiNotes.forEach((m) => {
+    shiftedNotes.forEach((m) => {
       this.playNote(m, 1.4, 0.18, 0.03);
     });
     return 1450;
@@ -155,11 +266,11 @@ class MusicAudioEngine {
 
   public playFeedbackTone(isCorrect: boolean): void {
     if (isCorrect) {
-      this.playNote(72, 0.2, 0.12, 0);
-      this.playNote(76, 0.3, 0.12, 0.09);
+      this.playNote(72, 0.2, 0.12, 0, 'piano');
+      this.playNote(76, 0.3, 0.12, 0.09, 'piano');
     } else {
-      this.playNote(55, 0.26, 0.12, 0);
-      this.playNote(52, 0.32, 0.12, 0.11);
+      this.playNote(55, 0.26, 0.12, 0, 'piano');
+      this.playNote(52, 0.32, 0.12, 0.11, 'piano');
     }
   }
 }

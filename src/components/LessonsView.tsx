@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Headphones, Play, Sparkles, Volume2 } from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
-import type { PracticeMode, TopicId } from '../shared/types';
+import type { InstrumentTimbre, PracticeMode, TopicId } from '../shared/types';
 import { audioEngine } from '../engine/audioEngine';
 import { MiniPianoKeyboard } from './MiniPianoKeyboard';
 import { MusicalStaffSvg } from './MusicalStaffSvg';
@@ -22,7 +22,14 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
     lesson.sections[0]?.interactiveExample?.highlightMidi ?? [60, 64, 67],
   );
   const [isPlaying, setIsPlaying] = useState(false);
+  const [timbre, setTimbre] = useState<InstrumentTimbre>(() => audioEngine.getTimbre());
   const playTimerRef = useRef<number | null>(null);
+
+  const handleSelectTimbre = (next: InstrumentTimbre) => {
+    audioEngine.setTimbre(next);
+    setTimbre(next);
+    audioEngine.playNote(60, 0.7, 0.22, 0);
+  };
 
   useEffect(() => {
     const next = getLessonById(selectedTopicId);
@@ -198,9 +205,33 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
                     <MusicalStaffSvg midiNotes={[60, 62, 64, 65, 67, 69, 71]} showNoteLabels />
                   )}
 
-                  <p className="text-xs text-[#555C78]">
-                    Tocca qualsiasi tasto della tastiera per ascoltare la nota corrispondente.
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-[#555C78]">
+                      Tocca qualsiasi tasto della tastiera per ascoltare la nota corrispondente.
+                    </p>
+                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-white border border-[#DCE0F2]">
+                      {(
+                        [
+                          { id: 'piano', label: 'Piano' },
+                          { id: 'guitar', label: 'Chitarra' },
+                          { id: 'synth', label: 'Synth' },
+                        ] as { id: InstrumentTimbre; label: string }[]
+                      ).map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => handleSelectTimbre(t.id)}
+                          className={`min-h-[32px] px-2.5 rounded-md text-[11px] font-semibold transition-colors ${
+                            timbre === t.id
+                              ? 'bg-[#5562C8] text-white'
+                              : 'text-[#555C78] hover:text-[#171A2B]'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
 

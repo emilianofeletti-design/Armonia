@@ -1,18 +1,23 @@
 import {
   CHROMATIC_NOTES,
+  CIRCLE_OF_FIFTHS,
+  CONCRETE_SEVENTHS,
   CONCRETE_TRIADS,
   INTERVALS,
   MAJOR_SCALES,
   NATURAL_MINOR_SCALES,
   NATURAL_NOTES,
+  SEVENTH_TYPES,
   TOPIC_ORDER,
   TRIAD_TYPES,
   midiToNoteName,
 } from './musicData';
 import type {
   AnswerRecord,
+  KeyboardAnswerSpec,
   MusicQuestion,
   PracticeMode,
+  PracticeSessionRecord,
   SessionAnalytics,
   SkillLevel,
   StudyRecommendation,
@@ -103,6 +108,11 @@ function generateNotazionePool(
         audioPrompt: { kind: 'note', midiNotes: [n.midi4], playbackStyle: 'melodic-up' },
         visualHint: { kind: 'staff', midiNotes: [n.midi4], clef: 'treble' },
         revealKeyboardMidi: [n.midi4],
+        keyboardAnswer: {
+          expectedMidis: [n.midi4],
+          matchByPitchClass: true,
+          instruction: `Tocca la nota ${n.it} (${n.intl}) sulla tastiera.`,
+        },
         parMs: 3600,
       });
 
@@ -152,6 +162,11 @@ function generateNotazionePool(
         audioPrompt: { kind: 'note', midiNotes: [n.midi4], playbackStyle: 'melodic-up' },
         visualHint: { kind: 'staff', midiNotes: [n.midi4], clef: 'treble' },
         revealKeyboardMidi: [n.midi4],
+        keyboardAnswer: {
+          expectedMidis: [n.midi4],
+          matchByPitchClass: true,
+          instruction: 'Suona sulla tastiera la nota raffigurata sul pentagramma.',
+        },
         parMs: 5200,
       });
     }
@@ -241,73 +256,153 @@ function generateNotazionePool(
       }
     }
   } else {
-    // EAR TRAINING: Relative pitch from C4 reference
-    const earTargets =
-      maxDiff === 1
-        ? NATURAL_NOTES.filter((n) => ['C', 'D', 'E', 'F', 'G'].includes(n.intl))
-        : NATURAL_NOTES;
-
-    for (const target of earTargets) {
-      const pick = pickDistractors(
-        earTargets.map((x) => `${x.intl} (${x.it})`),
-        `${target.intl} (${target.it})`,
-        3,
-        rng,
-      );
+    // EAR TRAINING (Modulo 01 - Notazione): purely note register, octaves & stepwise orientation from C4
+    const registerOptions = [
+      'Stessa nota all’ottava superiore (più acuta)',
+      'Stessa nota all’ottava inferiore (più grave)',
+      'Stessa identica nota (medesima altezza)',
+      'Nota diversa (non è la stessa lettera)',
+    ];
+    for (let i = 0; i < NATURAL_NOTES.length; i++) {
+      const n = NATURAL_NOTES[i];
+      // Variant A: Octave up vs octave down
+      const isUp = i % 2 === 0;
+      const octMidi = isUp ? n.midi4 + 12 : n.midi4 - 12;
+      const octCorrect = isUp ? registerOptions[0] : registerOptions[1];
+      const octPick = pickDistractors(registerOptions, octCorrect, 3, rng);
       pool.push({
-        id: `not_ear_${target.intl}`,
-        signatureHash: `notazione:ear:relC4:${target.intl}`,
+        id: `not_ear_oct_${n.intl}_${isUp ? 'up' : 'dn'}`,
+        signatureHash: `notazione:ear:oct:${n.intl}:${isUp ? 'up' : 'dn'}`,
         topicId: 'notazione',
         mode: 'ear',
         skillLevel: level,
-        conceptTag: `ear_nota_${target.intl}`,
-        prompt: 'Ascolta il Do centrale (C4) di riferimento, poi identifica la seconda nota.',
-        subPrompt: 'Ear Training · Altezza relativa su C4',
-        options: pick.options,
-        correctIndex: pick.correctIndex,
-        explanation: `Dopo il riferimento C4, la nota riprodotta era ${target.intl}4 (${target.it}).`,
+        conceptTag: `ear_ottava_${n.intl}_${isUp ? 'up' : 'dn'}`,
+        prompt: `Ascolta ${n.intl}4 (${n.it}) e poi la seconda nota: come cambia la posizione d’ottava?`,
+        subPrompt: 'Ear Training · Registro e Ottave',
+        options: octPick.options,
+        correctIndex: octPick.correctIndex,
+        explanation: `La seconda nota (${midiToNoteName(octMidi)}) è la ${octCorrect.toLowerCase()} rispetto a ${n.intl}4.`,
         audioPrompt: {
           kind: 'interval',
-          midiNotes: [60, target.midi4],
+          midiNotes: [n.midi4, octMidi],
           playbackStyle: 'melodic-up',
-          referenceMidi: 60,
         },
-        revealKeyboardMidi: [60, target.midi4],
-        parMs: 5500,
+        revealKeyboardMidi: [n.midi4, octMidi],
+        parMs: 4600,
+      });
+
+      // Variant B: Same identical pitch vs clearly different neighboring note
+      const samePitch = i % 2 === 1;
+      const cmpMidi = samePitch ? n.midi4 : n.midi4 + (i % 4 === 0 ? 4 : -3);
+      const cmpCorrect = samePitch ? registerOptions[2] : registerOptions[3];
+      const cmpPick = pickDistractors(registerOptions, cmpCorrect, 3, rng);
+      pool.push({
+        id: `not_ear_cmp_${n.intl}_${samePitch ? 'eq' : 'diff'}`,
+        signatureHash: `notazione:ear:cmp:${n.intl}:${samePitch ? 'eq' : 'diff'}`,
+        topicId: 'notazione',
+        mode: 'ear',
+        skillLevel: level,
+        conceptTag: `ear_confronto_${n.intl}_${samePitch ? 'eq' : 'diff'}`,
+        prompt: 'Le due note hanno la stessa altezza/ottava oppure cambia la nota?',
+        subPrompt: 'Ear Training · Uguaglianza e altezza',
+        options: cmpPick.options,
+        correctIndex: cmpPick.correctIndex,
+        explanation: samePitch
+          ? `Entrambe le note erano ${n.intl}4 (${n.it}): esattamente la stessa altezza.`
+          : `La prima nota era ${n.intl}4 e la seconda ${midiToNoteName(cmpMidi)}: sono due note diverse.`,
+        audioPrompt: {
+          kind: 'interval',
+          midiNotes: [n.midi4, cmpMidi],
+          playbackStyle: 'melodic-up',
+        },
+        revealKeyboardMidi: [n.midi4, cmpMidi],
+        parMs: 4500,
       });
     }
 
-    // High vs low octave comparison across all 7 natural notes
-    for (const n of NATURAL_NOTES) {
-      const higher = rng() > 0.5;
-      const secondMidi = higher ? n.midi4 + 12 : n.midi4 - 12;
-      const correct = higher ? 'Un’ottava sopra (+12 ST)' : 'Un’ottava sotto (-12 ST)';
-      const pick = pickDistractors(
-        ['Un’ottava sopra (+12 ST)', 'Un’ottava sotto (-12 ST)', 'Stessa ottava (Unisono)', 'Quinta sopra (+7 ST)'],
-        correct,
-        3,
-        rng,
-      );
-      pool.push({
-        id: `not_ear_oct_${n.intl}_${higher ? 'up' : 'dn'}`,
-        signatureHash: `notazione:ear:oct:${n.intl}:${higher ? 'up' : 'dn'}`,
-        topicId: 'notazione',
-        mode: 'ear',
-        skillLevel: level,
-        conceptTag: `ear_ottava_${n.intl}`,
-        prompt: 'La seconda nota è la stessa classe di altezza in un’altra ottava: in quale direzione?',
-        subPrompt: 'Ear Training · Registro e Ottave',
-        options: pick.options,
-        correctIndex: pick.correctIndex,
-        explanation: `La seconda nota (${midiToNoteName(secondMidi)}) è ${correct.toLowerCase()} rispetto a ${n.intl}4.`,
-        audioPrompt: {
-          kind: 'interval',
-          midiNotes: [n.midi4, secondMidi],
-          playbackStyle: 'melodic-up',
+    // Orientamento su Do centrale (C4): beginners work on immediate neighbors/octave of C4; intermediate/advanced cover all 7 natural notes
+    if (maxDiff === 1) {
+      const beginnerAnchors = [
+        {
+          id: 'C4',
+          label: 'C4 (Do centrale · stessa nota)',
+          midi: 60,
+          hint: 'Rimane esattamente su C4 (Do centrale).',
         },
-        revealKeyboardMidi: [n.midi4, secondMidi],
-        parMs: 4800,
-      });
+        {
+          id: 'D4',
+          label: 'D4 (Re · un gradino sopra C4)',
+          midi: 62,
+          hint: 'Sale di un gradino naturale da Do (C4) a Re (D4).',
+        },
+        {
+          id: 'B3',
+          label: 'B3 (Si · subito sotto C4)',
+          midi: 59,
+          hint: 'Scende appena sotto C4 su B3 (Si dell’ottava inferiore).',
+        },
+        {
+          id: 'C5',
+          label: 'C5 (Do · ottava superiore)',
+          midi: 72,
+          hint: 'Sale all’ottava superiore su C5 (Do dell’ottava 5).',
+        },
+      ];
+      const allLabels = beginnerAnchors.map((a) => a.label);
+      for (const anchor of beginnerAnchors) {
+        const pick = pickDistractors(allLabels, anchor.label, 3, rng);
+        pool.push({
+          id: `not_ear_beg_${anchor.id}`,
+          signatureHash: `notazione:ear:beg:${anchor.id}`,
+          topicId: 'notazione',
+          mode: 'ear',
+          skillLevel: level,
+          conceptTag: `ear_orientamento_${anchor.id}`,
+          prompt: 'Ascolta il Do centrale (C4) di riferimento, poi la seconda nota: dove si sposta?',
+          subPrompt: 'Ear Training · Orientamento intorno a C4',
+          options: pick.options,
+          correctIndex: pick.correctIndex,
+          explanation: anchor.hint,
+          audioPrompt: {
+            kind: 'interval',
+            midiNotes: [60, anchor.midi],
+            playbackStyle: 'melodic-up',
+            referenceMidi: 60,
+          },
+          revealKeyboardMidi: [60, anchor.midi],
+          parMs: 4800,
+        });
+      }
+    } else {
+      for (const target of NATURAL_NOTES) {
+        const pick = pickDistractors(
+          NATURAL_NOTES.map((x) => `${x.intl} (${x.it})`),
+          `${target.intl} (${target.it})`,
+          3,
+          rng,
+        );
+        pool.push({
+          id: `not_ear_${target.intl}`,
+          signatureHash: `notazione:ear:relC4:${target.intl}`,
+          topicId: 'notazione',
+          mode: 'ear',
+          skillLevel: level,
+          conceptTag: `ear_nota_${target.intl}`,
+          prompt: 'Ascolta il Do centrale (C4) di riferimento, poi identifica la seconda nota naturale.',
+          subPrompt: 'Ear Training · Note naturali su riferimento C4',
+          options: pick.options,
+          correctIndex: pick.correctIndex,
+          explanation: `Dopo il riferimento C4, la nota riprodotta era ${target.intl}4 (${target.it}).`,
+          audioPrompt: {
+            kind: 'interval',
+            midiNotes: [60, target.midi4],
+            playbackStyle: 'melodic-up',
+            referenceMidi: 60,
+          },
+          revealKeyboardMidi: [60, target.midi4],
+          parMs: 5500,
+        });
+      }
     }
   }
 
@@ -386,6 +481,12 @@ function generateCromaticaPool(
           playbackStyle: 'melodic-up',
         },
         revealKeyboardMidi: [60 + pc, 60 + pc + (up ? step : -step)],
+        keyboardAnswer: {
+          expectedMidis: [60 + pc + (up ? step : -step)],
+          matchByPitchClass: true,
+          anchorMidi: 60 + pc,
+          instruction: `Partendo dal tasto evidenziato (${startLabel}), tocca la nota a ${up ? '+' : '-'}${step} ${step === 1 ? 'semitono' : 'semitoni'}.`,
+        },
         parMs: 4800,
       });
     }
@@ -419,75 +520,98 @@ function generateCromaticaPool(
       });
     }
   } else {
-    // EAR TRAINING: Semitone vs Whole tone vs 3 semitones + ascending/descending chromatic run
+    // EAR TRAINING (Modulo 02 - Scala Cromatica): purely semitones, whole tones, octaves & chromatic vs natural patterns
     const roots = [58, 60, 62, 64, 65, 67, 69];
+    const stepChoices =
+      maxDiff === 1
+        ? [
+            { step: 0, label: 'Stessa nota (0 semitoni)' },
+            { step: 1, label: 'Semitono (1 semitono)' },
+            { step: 2, label: 'Tono intero (2 semitoni)' },
+            { step: 12, label: 'Ottava (12 semitoni)' },
+          ]
+        : [
+            { step: 0, label: 'Stessa nota (0 semitoni)' },
+            { step: 1, label: 'Semitono (1 semitono)' },
+            { step: 2, label: 'Tono intero (2 semitoni)' },
+            { step: 3, label: 'Tre semitoni (1 tono + 1 semitono)' },
+          ];
+    const stepLabels = stepChoices.map((c) => c.label);
+
     for (const root of roots) {
-      for (const step of [1, 2, 3]) {
-        if (step === 3 && maxDiff === 1) continue;
-        const label =
-          step === 1
-            ? 'Semitono (1 ST)'
-            : step === 2
-              ? 'Tono intero (2 ST)'
-              : 'Tre semitoni (3 ST)';
-        const pick = pickDistractors(
-          ['Semitono (1 ST)', 'Tono intero (2 ST)', 'Tre semitoni (3 ST)', 'Unisono (0 ST)'],
-          label,
-          3,
-          rng,
-        );
-        const dirUp = rng() > 0.35;
-        const second = dirUp ? root + step : root - step;
+      for (const sc of stepChoices) {
+        if (maxDiff === 1 && sc.step === 0 && root % 2 === 1) continue;
+        const pick = pickDistractors(stepLabels, sc.label, 3, rng);
+        const dirUp = sc.step === 12 ? true : rng() > 0.35;
+        const second = dirUp ? root + sc.step : root - sc.step;
         pool.push({
-          id: `cro_ear_st_${root}_${step}_${dirUp ? 'u' : 'd'}`,
-          signatureHash: `cromatica:ear:step:${root}:${step}:${dirUp ? 'u' : 'd'}`,
+          id: `cro_ear_st_${root}_${sc.step}_${dirUp ? 'u' : 'd'}`,
+          signatureHash: `cromatica:ear:step:${root}:${sc.step}:${dirUp ? 'u' : 'd'}`,
           topicId: 'scala-cromatica',
           mode: 'ear',
           skillLevel: level,
-          conceptTag: `ear_${step}st`,
-          prompt: 'Ascolta le due note: quanto distano tra loro?',
-          subPrompt: `Ear Training · Distanza cromatica (${dirUp ? 'ascendente' : 'discendente'})`,
+          conceptTag: `ear_${sc.step}st`,
+          prompt: 'Ascolta le due note: quanto distano in semitoni?',
+          subPrompt: `Ear Training · Distanza cromatica (${sc.step === 0 ? 'ripetizione' : dirUp ? 'ascendente' : 'discendente'})`,
           options: pick.options,
           correctIndex: pick.correctIndex,
-          explanation: `Tra ${midiToNoteName(root)} e ${midiToNoteName(second)} c’è esattamente: ${label}.`,
+          explanation: `Tra ${midiToNoteName(root)} e ${midiToNoteName(second)} la distanza è: ${sc.label}.`,
           audioPrompt: { kind: 'interval', midiNotes: [root, second], playbackStyle: 'melodic-up' },
           revealKeyboardMidi: [root, second],
           parMs: 4800,
         });
       }
 
-      // Chromatic direction & pattern
-      const asc = rng() > 0.5;
-      const run = asc
-        ? [root, root + 1, root + 2, root + 3, root + 4]
-        : [root + 4, root + 3, root + 2, root + 1, root];
-      const correct = asc ? 'Moto cromatico ascendente' : 'Moto cromatico discendente';
-      const pick = pickDistractors(
-        [
-          'Moto cromatico ascendente',
-          'Moto cromatico discendente',
-          'Scala per toni interi',
-          'Arpeggio maggiore',
-        ],
-        correct,
+      // Chromatic vs natural stepwise motifs (only Lesson 01–02 terminology)
+      const patternIdx = root % 4;
+      const patternChoices = [
+        {
+          tag: 'ear_moto_crom_asc',
+          label: 'Moto cromatico ascendente (solo semitoni)',
+          notes: [root, root + 1, root + 2, root + 3, root + 4],
+          desc: 'La sequenza sale procedendo per semitoni contigui (+1 ST a ogni nota).',
+        },
+        {
+          tag: 'ear_moto_crom_desc',
+          label: 'Moto cromatico discendente (solo semitoni)',
+          notes: [root + 4, root + 3, root + 2, root + 1, root],
+          desc: 'La sequenza scende procedendo per semitoni contigui (-1 ST a ogni nota).',
+        },
+        {
+          tag: 'ear_note_naturali_vicine',
+          label: 'Note naturali vicine (toni e semitoni)',
+          notes: [60, 62, 64, 65, 67],
+          desc: 'Suona note naturali contigue (Do–Re–Mi–Fa–Sol), alternando toni e semitoni.',
+        },
+        {
+          tag: 'ear_oscillazione_st',
+          label: 'Oscillazione di un semitono (avanti e indietro)',
+          notes: [root, root + 1, root, root + 1, root],
+          desc: 'Alterna avanti e indietro due tasti contigui distanti 1 solo semitono.',
+        },
+      ];
+      const chosenPattern = patternChoices[patternIdx];
+      const patPick = pickDistractors(
+        patternChoices.map((p) => p.label),
+        chosenPattern.label,
         3,
         rng,
       );
       pool.push({
-        id: `cro_ear_run_${root}_${asc ? 'a' : 'd'}`,
-        signatureHash: `cromatica:ear:run:${root}:${asc ? 'a' : 'd'}`,
+        id: `cro_ear_run_${root}_${chosenPattern.tag}`,
+        signatureHash: `cromatica:ear:run:${root}:${chosenPattern.tag}`,
         topicId: 'scala-cromatica',
         mode: 'ear',
         skillLevel: level,
-        conceptTag: 'ear_moto_cromatico',
-        prompt: 'Riconosci il profilo melodico appena riprodotto.',
-        subPrompt: 'Ear Training · Frammento cromatico',
-        options: pick.options,
-        correctIndex: pick.correctIndex,
-        explanation: `La sequenza procede per semitoni contigui: ${correct}.`,
-        audioPrompt: { kind: 'scale', midiNotes: run, playbackStyle: 'melodic-up', tempoBpm: 155 },
-        revealKeyboardMidi: run,
-        parMs: 4600,
+        conceptTag: chosenPattern.tag,
+        prompt: 'Ascolta il profilo melodico e riconosci il movimento delle note.',
+        subPrompt: 'Ear Training · Moto cromatico e note vicine',
+        options: patPick.options,
+        correctIndex: patPick.correctIndex,
+        explanation: chosenPattern.desc,
+        audioPrompt: { kind: 'scale', midiNotes: chosenPattern.notes, playbackStyle: 'melodic-up', tempoBpm: 152 },
+        revealKeyboardMidi: chosenPattern.notes,
+        parMs: 4800,
       });
     }
   }
@@ -561,6 +685,12 @@ function generateScaleMaggioriPool(
             tempoBpm: 145,
           },
           revealKeyboardMidi: [sc.rootMidi, sc.rootMidi + [0, 2, 4, 5, 7, 9, 11][degIdx]],
+          keyboardAnswer: {
+            expectedMidis: [sc.rootMidi + [0, 2, 4, 5, 7, 9, 11][degIdx]],
+            matchByPitchClass: true,
+            anchorMidi: sc.rootMidi,
+            instruction: `Con la tonica ${sc.root} evidenziata, tocca il ${degIdx + 1}° grado della scala maggiore.`,
+          },
           parMs: 5600,
         });
       }
@@ -595,31 +725,79 @@ function generateScaleMaggioriPool(
       });
     }
   } else {
-    // EAR TRAINING: Major vs altered/minor scale + hearing degree inside major scale
-    const templates = [
-      { name: 'Scala Maggiore', offsets: [0, 2, 4, 5, 7, 9, 11, 12], tag: 'ear_scala_maggiore' },
-      { name: 'Scala Minore Naturale', offsets: [0, 2, 3, 5, 7, 8, 10, 12], tag: 'ear_contrasto_minore' },
-      { name: 'Scala Lidia (#4)', offsets: [0, 2, 4, 6, 7, 9, 11, 12], tag: 'ear_contrasto_lidia' },
-      { name: 'Scala Misolidia (b7)', offsets: [0, 2, 4, 5, 7, 9, 10, 12], tag: 'ear_contrasto_misolidia' },
+    // EAR TRAINING (Modulo 03 - Scale Maggiori): strictly T-T-S-T-T-T-S integrity & major scale degrees (no unstudied modes or minor scale!)
+    const scaleVerificationTemplates = [
+      {
+        name: 'Scala Maggiore corretta (T–T–S–T–T–T–S)',
+        offsets: [0, 2, 4, 5, 7, 9, 11, 12],
+        tag: 'ear_maj_corretta',
+        detail: 'Rispetta esattamente la sequenza T–T–S–T–T–T–S.',
+      },
+      {
+        name: 'Errore sul 3° grado (3° abbassato di 1 ST)',
+        offsets: [0, 2, 3, 5, 7, 9, 11, 12],
+        tag: 'ear_maj_err3',
+        detail: 'Il 3° grado è stato abbassato di un semitono rompendo il carattere maggiore.',
+      },
+      {
+        name: 'Errore sul 7° grado (manca la sensibile)',
+        offsets: [0, 2, 4, 5, 7, 9, 10, 12],
+        tag: 'ear_maj_err7',
+        detail: 'Il 7° grado è abbassato di un semitono e perde la spinta della sensibile verso la tonica.',
+      },
+      {
+        name: 'Scala Cromatica (solo semitoni, Modulo 02)',
+        offsets: [0, 1, 2, 3, 4, 5, 6, 7],
+        tag: 'ear_maj_cromatica',
+        detail: 'Procede esclusivamente per semitoni (scala cromatica) invece di T–T–S–T–T–T–S.',
+      },
     ];
-    const activeTemplates = maxDiff === 1 ? templates.slice(0, 2) : templates;
-    const allOptionNames = templates.map((t) => t.name);
-    const earScales = MAJOR_SCALES.slice(0, 6);
+    const allVerifyNames = scaleVerificationTemplates.map((t) => t.name);
+
+    const stopDegreeTemplates = [
+      {
+        name: '3° grado (Mediante)',
+        offsets: [0, 2, 4],
+        tag: 'ear_maj_stop3',
+        detail: 'La scala sale sui primi 3 gradi e si ferma sulla Mediante (3° grado).',
+      },
+      {
+        name: '5° grado (Dominante)',
+        offsets: [0, 2, 4, 5, 7],
+        tag: 'ear_maj_stop5',
+        detail: 'La scala si ferma sul 5° grado (Dominante).',
+      },
+      {
+        name: '7° grado (Sensibile sospesa)',
+        offsets: [0, 2, 4, 5, 7, 9, 11],
+        tag: 'ear_maj_stop7',
+        detail: 'La scala si arresta sulla Sensibile (7° grado), un semitono prima di risolvere.',
+      },
+      {
+        name: '8° grado (Ottava · Tonica raggiunta)',
+        offsets: [0, 2, 4, 5, 7, 9, 11, 12],
+        tag: 'ear_maj_stop8',
+        detail: 'La scala completa tutti i gradi fino alla risoluzione sull’8° grado (Tonica).',
+      },
+    ];
+    const allStopNames = stopDegreeTemplates.map((s) => s.name);
+
+    const earScales = scales.slice(0, 6);
     for (const sc of earScales) {
-      for (const tpl of activeTemplates) {
-        const shuffled = deterministicShuffle(allOptionNames, rng);
+      for (const tpl of scaleVerificationTemplates) {
+        const shuffled = deterministicShuffle(allVerifyNames, rng);
         pool.push({
           id: `maj_ear_${sc.root}_${tpl.tag}`,
-          signatureHash: `scale-maggiori:ear:mode:${sc.root}:${tpl.tag}`,
+          signatureHash: `scale-maggiori:ear:verify:${sc.root}:${tpl.tag}`,
           topicId: 'scale-maggiori',
           mode: 'ear',
           skillLevel: level,
-          conceptTag: tpl.tag,
-          prompt: 'Ascolta la scala riprodotta: si tratta di una Scala Maggiore o di un altro modo?',
-          subPrompt: `Ear Training · Tonica ${sc.root}`,
+          conceptTag: `${tpl.tag}_${sc.root}`,
+          prompt: `Ascolta la sequenza dalla tonica ${sc.root}: rispetta la formula T–T–S–T–T–T–S della Scala Maggiore?`,
+          subPrompt: `Ear Training · Verifica formula Scala Maggiore (${sc.root})`,
           options: shuffled,
           correctIndex: shuffled.indexOf(tpl.name),
-          explanation: `La sequenza riprodotta era: ${tpl.name} a partire da ${sc.root}.`,
+          explanation: `${tpl.name} su ${sc.root}: ${tpl.detail}`,
           audioPrompt: {
             kind: 'scale',
             midiNotes: tpl.offsets.map((o) => sc.rootMidi + o),
@@ -628,6 +806,31 @@ function generateScaleMaggioriPool(
           },
           revealKeyboardMidi: tpl.offsets.slice(0, 7).map((o) => sc.rootMidi + o),
           parMs: 6000,
+        });
+      }
+
+      for (const st of stopDegreeTemplates) {
+        const shuffled = deterministicShuffle(allStopNames, rng);
+        pool.push({
+          id: `maj_ear_stop_${sc.root}_${st.tag}`,
+          signatureHash: `scale-maggiori:ear:stop:${sc.root}:${st.tag}`,
+          topicId: 'scale-maggiori',
+          mode: 'ear',
+          skillLevel: level,
+          conceptTag: `${st.tag}_${sc.root}`,
+          prompt: `Ascolta la scala di ${sc.root} Maggiore partire dalla tonica: su quale grado si ferma?`,
+          subPrompt: `Ear Training · Gradi della Scala Maggiore`,
+          options: shuffled,
+          correctIndex: shuffled.indexOf(st.name),
+          explanation: `${st.detail} (Scala di ${sc.root} Maggiore).`,
+          audioPrompt: {
+            kind: 'scale',
+            midiNotes: st.offsets.map((o) => sc.rootMidi + o),
+            playbackStyle: 'melodic-up',
+            tempoBpm: 136,
+          },
+          revealKeyboardMidi: st.offsets.map((o) => sc.rootMidi + o),
+          parMs: 5600,
         });
       }
     }
@@ -701,6 +904,12 @@ function generateScalaMinorePool(
             tempoBpm: 138,
           },
           revealKeyboardMidi: [sc.rootMidi, sc.rootMidi + [0, 2, 3, 5, 7, 8, 10][degIdx]],
+          keyboardAnswer: {
+            expectedMidis: [sc.rootMidi + [0, 2, 3, 5, 7, 8, 10][degIdx]],
+            matchByPitchClass: true,
+            anchorMidi: sc.rootMidi,
+            instruction: `Con la tonica ${sc.root.replace('m', '')} evidenziata, tocca il ${degIdx + 1}° grado della scala minore naturale.`,
+          },
           parMs: 5600,
         });
       }
@@ -729,18 +938,62 @@ function generateScalaMinorePool(
       });
     }
   } else {
-    // EAR TRAINING: Natural Minor vs Major vs Harmonic Minor vs Dorian
+    // EAR TRAINING (Modulo 04 - Minore Naturale): strictly Natural Minor vs Major (studied in Mod 03) + b3/5/b6/b7 characteristic stops
     const flavors = [
-      { name: 'Minore Naturale (Eolia)', offsets: [0, 2, 3, 5, 7, 8, 10, 12], tag: 'ear_min_naturale' },
-      { name: 'Scala Maggiore', offsets: [0, 2, 4, 5, 7, 9, 11, 12], tag: 'ear_min_vs_maj' },
-      { name: 'Minore Armonica (7ª magg)', offsets: [0, 2, 3, 5, 7, 8, 11, 12], tag: 'ear_min_armonica' },
-      { name: 'Minore Dorica (6ª magg)', offsets: [0, 2, 3, 5, 7, 9, 10, 12], tag: 'ear_min_dorica' },
+      {
+        name: 'Scala Minore Naturale (ascendente)',
+        offsets: [0, 2, 3, 5, 7, 8, 10, 12],
+        tag: 'ear_min_asc',
+      },
+      {
+        name: 'Scala Minore Naturale (discendente)',
+        offsets: [12, 10, 8, 7, 5, 3, 2, 0],
+        tag: 'ear_min_desc',
+      },
+      {
+        name: 'Scala Maggiore (ascendente)',
+        offsets: [0, 2, 4, 5, 7, 9, 11, 12],
+        tag: 'ear_maj_asc',
+      },
+      {
+        name: 'Scala Maggiore (discendente)',
+        offsets: [12, 11, 9, 7, 5, 4, 2, 0],
+        tag: 'ear_maj_desc',
+      },
     ];
-    const active = maxDiff === 1 ? flavors.slice(0, 2) : maxDiff === 2 ? flavors.slice(0, 3) : flavors;
     const allFlavorNames = flavors.map((x) => x.name);
-    const earMinorScales = NATURAL_MINOR_SCALES.slice(0, 6);
+
+    const minorStops = [
+      {
+        name: '3° grado minore (b3)',
+        offsets: [0, 2, 3],
+        tag: 'ear_min_stop_b3',
+        desc: 'Si arresta sul 3° grado abbassato (b3), il tratto distintivo della scala minore.',
+      },
+      {
+        name: '5° grado (Dominante)',
+        offsets: [0, 2, 3, 5, 7],
+        tag: 'ear_min_stop_5',
+        desc: 'Raggiunge stabilmente il 5° grado della scala minore naturale.',
+      },
+      {
+        name: '6° grado minore (b6)',
+        offsets: [0, 2, 3, 5, 7, 8],
+        tag: 'ear_min_stop_b6',
+        desc: 'Si ferma sul 6° grado minore (b6), a un semitono sopra il 5° grado.',
+      },
+      {
+        name: '7° grado minore (b7)',
+        offsets: [0, 2, 3, 5, 7, 8, 10],
+        tag: 'ear_min_stop_b7',
+        desc: 'Si ferma sul 7° grado minore (b7), distante un tono intero dall’ottava.',
+      },
+    ];
+    const allStopNames = minorStops.map((s) => s.name);
+
+    const earMinorScales = scales.slice(0, 6);
     for (const sc of earMinorScales) {
-      for (const fl of active) {
+      for (const fl of flavors) {
         const shuffled = deterministicShuffle(allFlavorNames, rng);
         pool.push({
           id: `min_ear_${sc.root}_${fl.tag}`,
@@ -748,20 +1001,45 @@ function generateScalaMinorePool(
           topicId: 'scala-minore-naturale',
           mode: 'ear',
           skillLevel: level,
-          conceptTag: fl.tag,
-          prompt: 'Ascolta attentamente il 3°, 6° e 7° grado: che scala stai ascoltando?',
-          subPrompt: `Ear Training · Confronto scale minori`,
+          conceptTag: `${fl.tag}_${sc.root}`,
+          prompt: 'Ascolta la scala e distingui tra Minore Naturale e Maggiore (e la direzione).',
+          subPrompt: `Ear Training · Confronto Minore Naturale / Maggiore`,
           options: shuffled,
           correctIndex: shuffled.indexOf(fl.name),
-          explanation: `La scala ascoltata era ${fl.name} (tonica ${sc.root.replace('m', '')}).`,
+          explanation: `La sequenza era ${fl.name} sulla tonica ${sc.root.replace('m', '')}.`,
           audioPrompt: {
             kind: 'scale',
             midiNotes: fl.offsets.map((o) => sc.rootMidi + o),
             playbackStyle: 'melodic-up',
             tempoBpm: 126,
           },
-          revealKeyboardMidi: fl.offsets.slice(0, 7).map((o) => sc.rootMidi + o),
-          parMs: 6200,
+          revealKeyboardMidi: [0, 2, 3, 5, 7, 8, 10].map((o) => sc.rootMidi + o),
+          parMs: 6000,
+        });
+      }
+
+      for (const st of minorStops) {
+        const shuffled = deterministicShuffle(allStopNames, rng);
+        pool.push({
+          id: `min_ear_stop_${sc.root}_${st.tag}`,
+          signatureHash: `minore:ear:stop:${sc.root}:${st.tag}`,
+          topicId: 'scala-minore-naturale',
+          mode: 'ear',
+          skillLevel: level,
+          conceptTag: `${st.tag}_${sc.root}`,
+          prompt: `Ascolta il frammento di ${sc.italianRoot} naturale: su quale grado caratteristico si ferma?`,
+          subPrompt: `Ear Training · Gradi caratteristici b3, b6, b7`,
+          options: shuffled,
+          correctIndex: shuffled.indexOf(st.name),
+          explanation: `${st.desc} (${sc.italianRoot} naturale).`,
+          audioPrompt: {
+            kind: 'scale',
+            midiNotes: st.offsets.map((o) => sc.rootMidi + o),
+            playbackStyle: 'melodic-up',
+            tempoBpm: 132,
+          },
+          revealKeyboardMidi: st.offsets.map((o) => sc.rootMidi + o),
+          parMs: 5800,
         });
       }
     }
@@ -803,6 +1081,12 @@ function generateIntervalliPool(
         explanation: `${iv.italianName} (${iv.shortName}) misura ${iv.semitones} semitoni — ${iv.referenceHint}.`,
         audioPrompt: { kind: 'interval', midiNotes: [60, 60 + iv.semitones], playbackStyle: 'melodic-up' },
         revealKeyboardMidi: [60, 60 + iv.semitones],
+        keyboardAnswer: {
+          expectedMidis: [60, 60 + iv.semitones],
+          matchByPitchClass: false,
+          anchorMidi: 60,
+          instruction: `Costruisci l’intervallo di ${iv.semitones} ${iv.semitones === 1 ? 'semitono' : 'semitoni'} selezionando C4 e la nota superiore.`,
+        },
         parMs: 4500,
       });
 
@@ -943,6 +1227,12 @@ function generateTriadiPool(
         explanation: `${tr.symbol} si costruisce con ${def.structureLabel}: ${tr.notes.join(' · ')}.`,
         audioPrompt: { kind: 'chord', midiNotes: chordMidis, playbackStyle: 'harmonic' },
         revealKeyboardMidi: chordMidis,
+        keyboardAnswer: {
+          expectedMidis: chordMidis,
+          matchByPitchClass: true,
+          anchorMidi: tr.rootMidi,
+          instruction: `Costruisci la triade ${tr.symbol} selezionando tutte e 3 le note sulla tastiera.`,
+        },
         parMs: 5800,
       });
     }
@@ -969,6 +1259,273 @@ function generateTriadiPool(
           audioPrompt: { kind: 'chord', midiNotes: chordMidis, playbackStyle: style },
           revealKeyboardMidi: chordMidis,
           parMs: 5800,
+        });
+      }
+    }
+  }
+
+  return pool;
+}
+
+function generateRivoltiPool(
+  mode: PracticeMode,
+  level: SkillLevel,
+  rng: () => number,
+): MusicQuestion[] {
+  const pool: MusicQuestion[] = [];
+  const maxDiff = maxDifficultyForLevel(level);
+  const baseTriads = CONCRETE_TRIADS.filter(
+    (t) =>
+      t.difficulty <= maxDiff &&
+      (maxDiff === 1 ? t.quality === 'major' || t.quality === 'minor' : true),
+  ).slice(0, maxDiff === 1 ? 8 : 14);
+
+  const inversionSpecs = [
+    {
+      invIdx: 0 as const,
+      label: 'Stato fondamentale',
+      shortCode: 'root',
+      bassRole: 'Fondamentale (1ª)',
+    },
+    {
+      invIdx: 1 as const,
+      label: '1° Rivolto (6)',
+      shortCode: 'inv1',
+      bassRole: 'Terza (3ª)',
+    },
+    {
+      invIdx: 2 as const,
+      label: '2° Rivolto (6/4)',
+      shortCode: 'inv2',
+      bassRole: 'Quinta (5ª)',
+    },
+  ];
+
+  const allInvLabels = inversionSpecs.map((x) => x.label);
+
+  for (const tr of baseTriads) {
+    const def = TRIAD_TYPES.find((t) => t.quality === tr.quality)!;
+    const rootMidis = def.semitones.map((o) => tr.rootMidi + o);
+
+    for (const inv of inversionSpecs) {
+      let voicedMidis: number[];
+      let orderedNotes: string[];
+      if (inv.invIdx === 0) {
+        voicedMidis = [rootMidis[0], rootMidis[1], rootMidis[2]];
+        orderedNotes = [tr.notes[0], tr.notes[1], tr.notes[2]];
+      } else if (inv.invIdx === 1) {
+        voicedMidis = [rootMidis[1], rootMidis[2], rootMidis[0] + 12];
+        orderedNotes = [tr.notes[1], tr.notes[2], tr.notes[0]];
+      } else {
+        voicedMidis = [rootMidis[2] - 12, rootMidis[0], rootMidis[1]];
+        orderedNotes = [tr.notes[2], tr.notes[0], tr.notes[1]];
+      }
+
+      const slashSymbol = inv.invIdx === 0 ? tr.symbol : `${tr.symbol}/${orderedNotes[0]}`;
+
+      if (mode === 'quiz') {
+        // 1. Identify inversion from bass-to-top note order (only triad terminology, no future 7th-chord terms)
+        const invPick = pickDistractors(
+          [...allInvLabels, 'Triade incompleta (senza 3ª)'],
+          inv.label,
+          3,
+          rng,
+        );
+        pool.push({
+          id: `riv_id_${tr.symbol}_${inv.shortCode}`,
+          signatureHash: `rivolti:quiz:id:${tr.symbol}:${inv.shortCode}`,
+          topicId: 'rivolti-triadi',
+          mode: 'quiz',
+          skillLevel: level,
+          conceptTag: `rivolto_${inv.shortCode}_${tr.quality}`,
+          prompt: `La triade ${tr.symbol} suona dal basso verso l’alto come ${orderedNotes.join(' · ')}: in quale posizione si trova?`,
+          subPrompt: `Sigla slash: ${slashSymbol}`,
+          options: invPick.options,
+          correctIndex: invPick.correctIndex,
+          explanation: `Con ${orderedNotes[0]} al basso (${inv.bassRole}), ${tr.symbol} è in ${inv.label} (${slashSymbol}).`,
+          audioPrompt: { kind: 'chord', midiNotes: voicedMidis, playbackStyle: 'arpeggio' },
+          visualHint: { kind: 'keyboard', midiNotes: voicedMidis, highlightRootMidi: voicedMidis[0] },
+          revealKeyboardMidi: voicedMidis,
+          parMs: 5600,
+        });
+
+        // 2. Which note is in the bass for a given inversion (also keyboard-buildable!)
+        if (inv.invIdx > 0) {
+          const bassNote = orderedNotes[0];
+          const bassPick = pickDistractors(
+            [...tr.notes, CHROMATIC_NOTES[(tr.rootMidi + 2) % 12].sharpName],
+            bassNote,
+            3,
+            rng,
+          );
+          pool.push({
+            id: `riv_bass_${tr.symbol}_${inv.shortCode}`,
+            signatureHash: `rivolti:quiz:bass:${tr.symbol}:${inv.shortCode}`,
+            topicId: 'rivolti-triadi',
+            mode: 'quiz',
+            skillLevel: level,
+            conceptTag: `basso_${inv.shortCode}_${tr.root}`,
+            prompt: `Quale nota si trova al basso nella triade ${tr.symbol} in ${inv.label}?`,
+            subPrompt: 'Costruzione rivolti e notazione slash',
+            options: bassPick.options,
+            correctIndex: bassPick.correctIndex,
+            explanation: `In ${inv.label}, al basso va la ${inv.bassRole}: per ${tr.symbol} (${tr.notes.join('–')}) è ${bassNote} (${slashSymbol}).`,
+            audioPrompt: { kind: 'chord', midiNotes: voicedMidis, playbackStyle: 'arpeggio' },
+            revealKeyboardMidi: voicedMidis,
+            keyboardAnswer: {
+              expectedMidis: voicedMidis,
+              matchByPitchClass: true,
+              requireExactBass: true,
+              anchorMidi: voicedMidis[0],
+              instruction: `Costruisci ${slashSymbol} sulla tastiera mettendo ${bassNote} come nota più grave.`,
+            },
+            parMs: 5800,
+          });
+        }
+      } else {
+        // EAR TRAINING: Distinguish Root Position vs 1st Inversion vs 2nd Inversion
+        const earPick = pickDistractors(
+          [...allInvLabels, 'Triade senza 3ª (solo 1ª e 5ª)'],
+          inv.label,
+          3,
+          rng,
+        );
+        const style = maxDiff >= 2 && inv.invIdx % 2 === 1 ? 'harmonic' : 'arpeggio';
+        pool.push({
+          id: `riv_ear_${tr.symbol}_${inv.shortCode}_${style}`,
+          signatureHash: `rivolti:ear:${style}:${tr.symbol}:${inv.shortCode}`,
+          topicId: 'rivolti-triadi',
+          mode: 'ear',
+          skillLevel: level,
+          conceptTag: `ear_rivolto_${inv.shortCode}_${tr.root}`,
+          prompt: 'Ascolta la nota più grave e il colore dell’accordo: in quale rivolto è questa triade?',
+          subPrompt: `Ear Training · ${tr.quality === 'major' ? 'Triade Maggiore' : 'Triade Minore'} (${style === 'arpeggio' ? 'Arpeggio' : 'Armonico'})`,
+          options: earPick.options,
+          correctIndex: earPick.correctIndex,
+          explanation: `Era ${slashSymbol} (${orderedNotes.join('–')}): ${inv.label} con ${inv.bassRole} al basso.`,
+          audioPrompt: { kind: 'chord', midiNotes: voicedMidis, playbackStyle: style },
+          revealKeyboardMidi: voicedMidis,
+          parMs: 6000,
+        });
+      }
+    }
+  }
+
+  return pool;
+}
+
+function generateSettimePool(
+  mode: PracticeMode,
+  level: SkillLevel,
+  rng: () => number,
+): MusicQuestion[] {
+  const pool: MusicQuestion[] = [];
+  const maxDiff = maxDifficultyForLevel(level);
+  const allowedTypes = SEVENTH_TYPES.filter((t) => t.difficulty <= maxDiff);
+  const allowedChords = CONCRETE_SEVENTHS.filter((c) => c.difficulty <= maxDiff);
+  const allQualityNames = SEVENTH_TYPES.map((t) => t.italianName);
+
+  if (mode === 'quiz') {
+    for (const ch of allowedChords) {
+      const def = SEVENTH_TYPES.find((t) => t.quality === ch.quality)!;
+      const chordMidis = def.semitones.map((o) => ch.rootMidi + o);
+
+      // 1. Identify 7th chord quality from notes
+      const qPick = pickDistractors(allQualityNames, def.italianName, 3, rng);
+      pool.push({
+        id: `sev_id_${ch.symbol}`,
+        signatureHash: `settime:quiz:notes2qual:${ch.symbol}`,
+        topicId: 'accordi-settima',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `settima_${ch.quality}_${ch.root}`,
+        prompt: `Quale accordo di settima formano le note ${ch.notes.join(' · ')}?`,
+        subPrompt: `Quadriade su fondamentale ${ch.root}`,
+        options: qPick.options,
+        correctIndex: qPick.correctIndex,
+        explanation: `${ch.notes.join(' – ')} è ${ch.symbol} (${def.italianName}): ${def.structureLabel}.`,
+        audioPrompt: { kind: 'chord', midiNotes: chordMidis, playbackStyle: 'arpeggio' },
+        visualHint: { kind: 'keyboard', midiNotes: chordMidis, highlightRootMidi: ch.rootMidi },
+        revealKeyboardMidi: chordMidis,
+        parMs: 6000,
+      });
+
+      // 2. Build 7th chord notes (supports Interactive Keyboard Answer!)
+      const sameRoot = CONCRETE_SEVENTHS.filter((x) => x.root === ch.root).map((x) => x.notes.join(' · '));
+      const others = CONCRETE_SEVENTHS.filter((x) => x.root !== ch.root).map((x) => x.notes.join(' · '));
+      const bPick = pickDistractors([...sameRoot, ...others], ch.notes.join(' · '), 3, rng);
+      pool.push({
+        id: `sev_build_${ch.symbol}`,
+        signatureHash: `settime:quiz:build:${ch.symbol}`,
+        topicId: 'accordi-settima',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `costruzione_settima_${ch.quality}_${ch.root}`,
+        prompt: `Quali 4 note compongono l’accordo ${ch.symbol} (${def.italianName})?`,
+        subPrompt: 'Fondamentale · 3ª · 5ª · 7ª',
+        options: bPick.options,
+        correctIndex: bPick.correctIndex,
+        explanation: `${ch.symbol} si ottiene con ${def.structureLabel}: ${ch.notes.join(' · ')}.`,
+        audioPrompt: { kind: 'chord', midiNotes: chordMidis, playbackStyle: 'harmonic' },
+        revealKeyboardMidi: chordMidis,
+        keyboardAnswer: {
+          expectedMidis: chordMidis,
+          matchByPitchClass: true,
+          anchorMidi: ch.rootMidi,
+          instruction: `Costruisci la quadriade ${ch.symbol} selezionando tutte e 4 le note sulla tastiera.`,
+        },
+        parMs: 6400,
+      });
+    }
+
+    // 3. Circle of Fifths questions (dominant V7 -> I & key signatures)
+    const circleEntries = CIRCLE_OF_FIFTHS.filter((c) => c.difficulty <= maxDiff);
+    for (const entry of circleEntries) {
+      const domPick = pickDistractors(
+        CIRCLE_OF_FIFTHS.map((c) => `${c.major} Maggiore`),
+        `${entry.dominantOf} Maggiore`,
+        3,
+        rng,
+      );
+      pool.push({
+        id: `cof_dom_${entry.major}`,
+        signatureHash: `settime:quiz:cof_dom:${entry.major}`,
+        topicId: 'accordi-settima',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `circolo_v7_${entry.major}`,
+        prompt: `Nel Circolo delle Quinte, su quale tonica risolve naturalmente la dominante ${entry.major}7 (cadenza V7 → I)?`,
+        subPrompt: 'Circolo delle Quinte · Moto di quinta discendente',
+        options: domPick.options,
+        correctIndex: domPick.correctIndex,
+        explanation: `${entry.major}7 è il V7 di ${entry.dominantOf} Maggiore (una quinta giusta sotto ${entry.major}).`,
+        parMs: 5200,
+      });
+    }
+  } else {
+    // EAR TRAINING: Identify 7th chord qualities
+    const styles: ('arpeggio' | 'harmonic')[] = maxDiff === 1 ? ['arpeggio'] : ['arpeggio', 'harmonic'];
+    const earNames = allowedTypes.length >= 4 ? allowedTypes.map((t) => t.italianName) : allQualityNames;
+    for (const ch of allowedChords) {
+      const def = SEVENTH_TYPES.find((t) => t.quality === ch.quality)!;
+      const chordMidis = def.semitones.map((o) => ch.rootMidi + o);
+      for (const style of styles) {
+        const qPick = pickDistractors(earNames, def.italianName, 3, rng);
+        pool.push({
+          id: `sev_ear_${ch.symbol}_${style}`,
+          signatureHash: `settime:ear:${style}:${ch.symbol}`,
+          topicId: 'accordi-settima',
+          mode: 'ear',
+          skillLevel: level,
+          conceptTag: `ear_settima_${ch.quality}_${ch.root}`,
+          prompt: 'Ascolta la quadriade e riconosci la qualità dell’accordo di settima.',
+          subPrompt: `Ear Training · ${style === 'arpeggio' ? 'Arpeggio + Accordo' : 'Blocco armonico simultaneo'}`,
+          options: qPick.options,
+          correctIndex: qPick.correctIndex,
+          explanation: `Era ${ch.symbol} (${def.italianName}: ${ch.notes.join('–')}) — carattere: ${def.character}.`,
+          audioPrompt: { kind: 'chord', midiNotes: chordMidis, playbackStyle: style },
+          revealKeyboardMidi: chordMidis,
+          parMs: 6200,
         });
       }
     }
@@ -1014,6 +1571,12 @@ export function generateDeterministicSequence(req: SequenceGenerationRequest): M
       break;
     case 'triadi':
       pool = generateTriadiPool(req.mode, req.skillLevel, rng);
+      break;
+    case 'rivolti-triadi':
+      pool = generateRivoltiPool(req.mode, req.skillLevel, rng);
+      break;
+    case 'accordi-settima':
+      pool = generateSettimePool(req.mode, req.skillLevel, rng);
       break;
   }
 
@@ -1327,5 +1890,177 @@ export function toLocalIsoDate(date: Date = new Date()): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+/**
+ * Evaluates user-selected MIDI keys on the interactive piano keyboard against a KeyboardAnswerSpec.
+ */
+export function evaluateKeyboardAnswer(
+  selectedMidis: number[],
+  spec: KeyboardAnswerSpec,
+): { isCorrect: boolean; matchedMidis: number[]; wrongMidis: number[] } {
+  const uniqueSelected = Array.from(new Set(selectedMidis)).sort((a, b) => a - b);
+  const expected = [...spec.expectedMidis].sort((a, b) => a - b);
+
+  if (spec.matchByPitchClass) {
+    const expectedPcs = new Set(expected.map((m) => ((m % 12) + 12) % 12));
+    const selectedPcs = new Set(uniqueSelected.map((m) => ((m % 12) + 12) % 12));
+
+    const matchedMidis = uniqueSelected.filter((m) => expectedPcs.has(((m % 12) + 12) % 12));
+    const wrongMidis = uniqueSelected.filter((m) => !expectedPcs.has(((m % 12) + 12) % 12));
+
+    const samePcSet =
+      selectedPcs.size === expectedPcs.size &&
+      Array.from(expectedPcs).every((pc) => selectedPcs.has(pc));
+
+    const exactBassOk =
+      !spec.requireExactBass ||
+      (uniqueSelected.length > 0 &&
+        ((uniqueSelected[0] % 12) + 12) % 12 === ((expected[0] % 12) + 12) % 12);
+
+    return {
+      isCorrect: samePcSet && wrongMidis.length === 0 && exactBassOk,
+      matchedMidis,
+      wrongMidis,
+    };
+  }
+
+  const expectedSet = new Set(expected);
+  const matchedMidis = uniqueSelected.filter((m) => expectedSet.has(m));
+  const wrongMidis = uniqueSelected.filter((m) => !expectedSet.has(m));
+  const isCorrect =
+    uniqueSelected.length === expectedSet.size &&
+    wrongMidis.length === 0 &&
+    matchedMidis.length === expectedSet.size;
+
+  return { isCorrect, matchedMidis, wrongMidis };
+}
+
+export interface TargetedReviewRequest {
+  profile: UserProfile;
+  masteryMap: Partial<Record<TopicId, TopicMastery>>;
+  sessions: PracticeSessionRecord[];
+  seed: number;
+  count?: number;
+  nowDate?: Date;
+}
+
+export interface TargetedReviewPlan {
+  questions: MusicQuestion[];
+  primaryTopicId: TopicId;
+  targetedWeakCount: number;
+  dueTopicsCount: number;
+  headline: string;
+}
+
+/**
+ * Deterministic 5-question "Ripasso Mirato dagli Errori" generator.
+ * Pulls fresh questions specifically covering recent weak concepts and due spaced-repetition modules.
+ */
+export function generateTargetedReviewSequence(req: TargetedReviewRequest): TargetedReviewPlan {
+  const targetCount = Math.min(10, Math.max(3, req.count ?? 5));
+  const nowDate = req.nowDate ?? new Date();
+  const nowMs = nowDate.getTime();
+  const rng = createSeededRng(hashString(`targeted-review:${req.seed}:${req.profile.skillLevel}`));
+
+  // Aggregate recent weak concepts grouped by topic & mode
+  const weakByBucket = new Map<string, { topicId: TopicId; mode: PracticeMode; concepts: Set<string> }>();
+  const allWeakTags = new Set<string>();
+  for (const s of req.sessions.slice(0, 14)) {
+    const tags = s.weakConcepts ?? [];
+    if (tags.length === 0) continue;
+    const key = `${s.topicId}:${s.mode}`;
+    const entry = weakByBucket.get(key) ?? { topicId: s.topicId, mode: s.mode, concepts: new Set<string>() };
+    for (const tag of tags) {
+      entry.concepts.add(tag);
+      allWeakTags.add(tag);
+    }
+    weakByBucket.set(key, entry);
+  }
+
+  // Also include due or lowest-mastery topics so the 5-card flash review always has rich variety
+  const recs = buildDailyStudyRecommendations(req.profile, req.masteryMap, nowDate);
+  const dueTopicsCount = TOPIC_ORDER.filter((tid) => {
+    const m = req.masteryMap[tid];
+    return Boolean(m && m.questionsAnswered > 0 && new Date(m.nextReviewAt).getTime() <= nowMs);
+  }).length;
+
+  const candidateBuckets: { topicId: TopicId; mode: PracticeMode; weakConcepts: string[]; weight: number }[] = [];
+
+  weakByBucket.forEach((b) => {
+    candidateBuckets.push({
+      topicId: b.topicId,
+      mode: b.mode,
+      weakConcepts: Array.from(b.concepts),
+      weight: 200 + b.concepts.size * 25,
+    });
+  });
+
+  for (const rec of recs.slice(0, 4)) {
+    const exists = candidateBuckets.some((b) => b.topicId === rec.topicId && b.mode === rec.mode);
+    if (!exists) {
+      candidateBuckets.push({
+        topicId: rec.topicId,
+        mode: rec.mode,
+        weakConcepts: [],
+        weight: rec.priorityScore,
+      });
+    }
+  }
+
+  candidateBuckets.sort((a, b) => b.weight - a.weight);
+
+  const combinedCandidates: { q: MusicQuestion; priority: number }[] = [];
+  const seenHashes = new Set<string>();
+
+  for (const bucket of candidateBuckets.slice(0, 5)) {
+    const mastery = req.masteryMap[bucket.topicId];
+    const seq = generateDeterministicSequence({
+      topicId: bucket.topicId,
+      mode: bucket.mode,
+      skillLevel: req.profile.skillLevel,
+      count: 6,
+      seed: hashString(`${req.seed}:${bucket.topicId}:${bucket.mode}`),
+      recentHashes: mastery?.recentHashes ?? [],
+      weakConcepts: bucket.weakConcepts,
+    });
+
+    const weakSet = new Set(bucket.weakConcepts);
+    for (const q of seq) {
+      if (seenHashes.has(q.signatureHash)) continue;
+      seenHashes.add(q.signatureHash);
+      const isWeakMatch = weakSet.has(q.conceptTag);
+      const priority = (isWeakMatch ? 1200 : 0) + bucket.weight + rng() * 35;
+      combinedCandidates.push({ q, priority });
+    }
+  }
+
+  combinedCandidates.sort((a, b) => b.priority - a.priority);
+
+  // Interleave by conceptTag so all 5 flashcards feel snappy and varied
+  const selected: MusicQuestion[] = [];
+  const remaining = combinedCandidates.map((c) => c.q);
+  while (selected.length < targetCount && remaining.length > 0) {
+    const lastTag = selected.length > 0 ? selected[selected.length - 1].conceptTag : null;
+    const idx = remaining.findIndex((item) => item.conceptTag !== lastTag);
+    const chosenIdx = idx >= 0 ? idx : 0;
+    selected.push(remaining.splice(chosenIdx, 1)[0]);
+  }
+
+  const primaryTopicId = selected[0]?.topicId ?? recs[0]?.topicId ?? 'notazione';
+  const headline =
+    allWeakTags.size > 0
+      ? `${allWeakTags.size} ${allWeakTags.size === 1 ? 'concetto debole rilevato' : 'concetti deboli rilevati'} · 5 flashcard mirate`
+      : dueTopicsCount > 0
+        ? `${dueTopicsCount} ${dueTopicsCount === 1 ? 'modulo in scadenza' : 'moduli in scadenza'} · ripasso lampo da 5 domande`
+        : 'Riscaldamento flash · 5 domande dai tuoi argomenti prioritari';
+
+  return {
+    questions: selected,
+    primaryTopicId,
+    targetedWeakCount: allWeakTags.size,
+    dueTopicsCount,
+    headline,
+  };
 }
 

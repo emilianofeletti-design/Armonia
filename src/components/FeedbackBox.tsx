@@ -39,7 +39,10 @@ const FEEDBACK_AREAS = [
   '04. Scala Minore Naturale',
   '05. Intervalli Musicali',
   '06. Triadi',
+  '07. Rivolti delle Triadi',
+  '08. Accordi di Settima e Circolo delle Quinte',
   'Ear Training / Audio',
+  'Tastiera interattiva / Ripasso mirato',
   'PWA / Modalità Offline',
 ];
 

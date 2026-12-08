@@ -6,18 +6,22 @@ Applicazione Web Progressiva (**PWA**) open source, progettata prima per smartph
 
 ## Funzionalità principali
 
-- **6 moduli progressivi di teoria ed ear training**:
+- **8 moduli progressivi di teoria ed ear training**:
   1. Notazione musicale internazionale (`C, D, E, F, G, A, B` e corrispondenza anglosassone/italiana)
   2. Scala cromatica e alterazioni (diesis e bemolli)
   3. Scale maggiori
   4. Scale minori naturali
   5. Intervalli musicali
   6. Triadi maggiori, minori, aumentate e diminuite
+  7. Rivolti delle triadi e notazione slash (`C/E`, `C/G`)
+  8. Accordi di settima (`maj7`, `7`, `m7`, `m7b5`) e Circolo delle Quinte
+- **Ripasso Mirato dagli Errori (5 flashcard giornaliere)**: sessione lampo da 5 domande che seleziona automaticamente i concetti deboli delle ultime sessioni e i moduli in scadenza secondo la ripetizione spaziata.
+- **Tastiera interattiva come metodo di risposta**: costruisci note, intervalli, scale, triadi, rivolti e accordi di settima toccando direttamente i tasti della tastiera virtuale, con ascolto istantaneo e verifica visiva tasto per tasto.
 - **Motore deterministico adattivo**: genera sequenze di domande sempre diverse evitando ripetizioni sistematiche dello stesso concetto, calibrando difficoltà e ripasso in base al livello (`Principiante`, `Intermedio`, `Avanzato`) e alle aree di debolezza.
 - **Punteggio basato su accuratezza e velocità**: premia non solo la risposta corretta ma anche i tempi di esecuzione.
-- **Ear Training con sintesi Web Audio**: ascolto di note singole, intervalli, scale e triadi direttamente nel browser (senza file audio esterni o dipendenze proprietarie).
+- **Ear Training con sintesi Web Audio multi-timbro**: ascolto di note singole, intervalli, scale, rivolti e quadriadi scegliendo timbro (`Pianoforte`, `Chitarra`, `Synth`) e registro d'ottava (`-8va`, `Std`, `+8va`) direttamente nel browser.
 - **Modalità Offline & PWA installabile**: lezioni, quiz ed ear training restano disponibili anche senza connessione tramite Service Worker e cache locale; percorsi relativi (`./`) progettati per non entrare in conflitto con altri progetti hostati sullo stesso account GitHub Pages.
-- **Monitoraggio progressi e notifiche**: dashboard personale, analisi per argomento, piano di studio configurabile, promemoria giornalieri e sincronizzazione cloud opzionale con **Firebase Authentication + Firestore**.
+- **Monitoraggio progressi, notifiche e feedback in-app**: dashboard personale, analisi per argomento, piano di studio configurabile, promemoria giornalieri, modulo di segnalazione bug/consigli e sincronizzazione cloud opzionale con **Firebase Authentication + Firestore**.
 - **REST API + OpenAPI 3.0.3**: backend Express opzionale con endpoint `/api/v1/*` documentati via `/api/v1/openapi.json`.
 
 ---

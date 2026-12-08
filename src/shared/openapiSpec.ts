@@ -36,6 +36,8 @@ export const OPENAPI_SPEC = {
           'scala-minore-naturale',
           'intervalli',
           'triadi',
+          'rivolti-triadi',
+          'accordi-settima',
         ],
       },
       SequenceRequest: {
@@ -114,7 +116,7 @@ export const OPENAPI_SPEC = {
     },
     '/curriculum': {
       get: {
-        summary: 'Elenco completo dei 6 moduli di teoria musicale e ear training',
+        summary: 'Elenco completo degli 8 moduli di teoria musicale e ear training',
         tags: ['Curriculum'],
         responses: {
           '200': { description: 'Lista ordinata degli argomenti e delle lezioni offline' },
