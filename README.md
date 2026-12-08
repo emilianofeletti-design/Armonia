@@ -6,7 +6,7 @@ Applicazione Web Progressiva (**PWA**) open source, progettata prima per smartph
 
 ## Funzionalità principali
 
-- **8 moduli progressivi di teoria ed ear training**:
+- **12 moduli progressivi di teoria ed ear training**:
   1. Notazione musicale internazionale (`C, D, E, F, G, A, B` e corrispondenza anglosassone/italiana)
   2. Scala cromatica e alterazioni (diesis e bemolli)
   3. Scale maggiori
@@ -14,7 +14,11 @@ Applicazione Web Progressiva (**PWA**) open source, progettata prima per smartph
   5. Intervalli musicali
   6. Triadi maggiori, minori, aumentate e diminuite
   7. Rivolti delle triadi e notazione slash (`C/E`, `C/G`)
-  8. Accordi di settima (`maj7`, `7`, `m7`, `m7b5`) e Circolo delle Quinte
+  8. Accordi di settima (`maj7`, `7`, `m7`, `m7b5`, `°7`) e Circolo delle Quinte
+  9. Scale minori armonica e melodica (sensibile, 2ª aumentata, 6ª e 7ª innalzate)
+  10. Scale modali della scala maggiore (`Ionico`–`Locrio`), armonizzazione a 4 voci e relazione scala–accordo
+  11. Scale modali minori (modi di Minore Melodica e Armonica: `Lidio Dominante`, `Alterata`, `Locrio #2`, `Frigio Dominante`) con armonizzazione
+  12. Progressioni armoniche nella scala maggiore e minore naturale (`I–IV–V–I`, `II–V–I`, `I–V–VIm–IV`, `i–VI–VII–i`) con Ear Training su sequenze reali di accordi
 - **Ripasso Mirato dagli Errori (5 flashcard giornaliere)**: sessione lampo da 5 domande che seleziona automaticamente i concetti deboli delle ultime sessioni e i moduli in scadenza secondo la ripetizione spaziata.
 - **Tastiera interattiva come metodo di risposta**: costruisci note, intervalli, scale, triadi, rivolti e accordi di settima toccando direttamente i tasti della tastiera virtuale, con ascolto istantaneo e verifica visiva tasto per tasto.
 - **Motore deterministico adattivo**: genera sequenze di domande sempre diverse evitando ripetizioni sistematiche dello stesso concetto, calibrando difficoltà e ripasso in base al livello (`Principiante`, `Intermedio`, `Avanzato`) e alle aree di debolezza.

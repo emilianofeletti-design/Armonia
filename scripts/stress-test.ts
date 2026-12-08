@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import {
+  CHORD_PROGRESSIONS,
   CHROMATIC_NOTES,
   CONCRETE_TRIADS,
   CURRICULUM_LESSONS,
   INTERVALS,
+  MAJOR_MODES,
   MAJOR_SCALES,
+  MINOR_MODES,
   NATURAL_MINOR_SCALES,
   NATURAL_NOTES,
   TOPIC_ORDER,
@@ -110,11 +113,15 @@ async function main() {
   // =========================================================================
   // PART 2 (Tests 37-46): Music Theory Mathematical Invariants
   // =========================================================================
-  await runTest('Curriculum contains all 8 topics in valid order', () => {
-    assert.equal(CURRICULUM_LESSONS.length, 8);
+  await runTest('Curriculum contains all 12 topics in valid order', () => {
+    assert.equal(CURRICULUM_LESSONS.length, 12);
     assert.deepEqual(
       CURRICULUM_LESSONS.map((l) => l.id),
       TOPIC_ORDER,
+    );
+    assert.deepEqual(
+      CURRICULUM_LESSONS.map((l) => l.order),
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
     );
   });
 
@@ -467,7 +474,7 @@ async function main() {
     assert.equal(mastery?.recentHashes[0], 'hash_99');
   });
 
-  await runTest('Daily study scheduler returns all 8 topics sorted by priority', () => {
+  await runTest('Daily study scheduler returns all 12 topics sorted by priority', () => {
     const profile: UserProfile = {
       uid: 'u1',
       displayName: 'Test',
@@ -484,7 +491,7 @@ async function main() {
       lastPracticeDate: '',
     };
     const recs = buildDailyStudyRecommendations(profile, {});
-    assert.equal(recs.length, 8);
+    assert.equal(recs.length, 12);
     for (let i = 1; i < recs.length; i++) {
       assert.ok(recs[i - 1].priorityScore >= recs[i].priorityScore);
     }
@@ -568,12 +575,12 @@ async function main() {
   // =========================================================================
   // PART 4 (Tests 63-90): Live REST API Stress Tests (Fuzzing, Auth, Burst)
   // =========================================================================
-  await runTest('GET /api/v1/health returns 200 & 8 topics', async () => {
+  await runTest('GET /api/v1/health returns 200 & 12 topics', async () => {
     const r = await fetch(`${API_BASE}/health`);
     assert.equal(r.status, 200);
     const j = (await r.json()) as { status: string; topicsCount: number };
     assert.equal(j.status, 'ok');
-    assert.equal(j.topicsCount, 8);
+    assert.equal(j.topicsCount, 12);
   });
 
   await runTest('GET /api/v1/openapi.json returns valid OpenAPI 3.0.3 schema', async () => {
@@ -584,11 +591,11 @@ async function main() {
     assert.ok(Object.keys(j.paths).length >= 7);
   });
 
-  await runTest('GET /api/v1/curriculum returns all 8 lessons', async () => {
+  await runTest('GET /api/v1/curriculum returns all 12 lessons', async () => {
     const r = await fetch(`${API_BASE}/curriculum`);
     assert.equal(r.status, 200);
     const j = (await r.json()) as { topics: unknown[] };
-    assert.equal(j.topics.length, 8);
+    assert.equal(j.topics.length, 12);
   });
 
   for (const tid of TOPIC_ORDER) {
@@ -847,12 +854,20 @@ async function main() {
       seed: 1,
       recentHashes: ['x'.repeat(70000)],
     });
-    const bigResp = await fetch(`${API_BASE}/engine/sequence`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: bigPayload,
-    });
-    assert.equal(bigResp.status, 413);
+    for (const [method, endpoint] of [
+      ['POST', `${API_BASE}/engine/sequence`],
+      ['POST', `${API_BASE}/engine/score`],
+      ['PUT', `${API_BASE}/users/me/study-plan`],
+    ] as const) {
+      const bigResp = await fetch(endpoint, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: bigPayload,
+      });
+      assert.equal(bigResp.status, 413, `Expected 413 on ${method} ${endpoint}`);
+      const errJson = (await bigResp.json()) as { error?: string };
+      assert.ok(typeof errJson.error === 'string' && errJson.error.includes('64 KB'));
+    }
   });
 
   // =========================================================================
@@ -908,7 +923,8 @@ async function main() {
     assert.ok(f2m.prompt.includes('Gb'), `Expected flat Gb spelling in prompt: ${f2m.prompt}`);
   });
 
-  await runTest('All 6 curriculum lessons have non-empty interactive audio examples & tables', () => {
+  await runTest('All 12 curriculum lessons have non-empty interactive audio examples & tables', () => {
+    assert.equal(CURRICULUM_LESSONS.length, 12);
     for (const lesson of CURRICULUM_LESSONS) {
       assert.ok(lesson.summary.length > 20);
       assert.ok(lesson.earTrainingFocus.length > 15);
@@ -1584,14 +1600,24 @@ async function main() {
     );
   });
 
-  await runTest('Interactive keyboardAnswer specs exist across buildable quiz modules including modules 07 and 08', () => {
-    const buildableTopics: TopicId[] = ['notazione', 'intervalli', 'triadi', 'rivolti-triadi', 'accordi-settima'];
+  await runTest('Interactive keyboardAnswer specs exist across buildable quiz modules including modules 07-12', () => {
+    const buildableTopics: TopicId[] = [
+      'notazione',
+      'intervalli',
+      'triadi',
+      'rivolti-triadi',
+      'accordi-settima',
+      'scale-minori-arm-mel',
+      'modi-maggiori',
+      'modi-minori',
+      'progressioni-armoniche',
+    ];
     for (const tid of buildableTopics) {
       const seq = generateDeterministicSequence({
         topicId: tid,
         mode: 'quiz',
         skillLevel: 'intermediate',
-        count: 20,
+        count: 25,
         seed: 2026,
       });
       assert.ok(
@@ -1601,13 +1627,106 @@ async function main() {
     }
   });
 
-  await runTest('Curriculum progression alignment: no unstudied modes or future-module concepts leak into earlier exercises', () => {
-    const forbiddenByTopic: Partial<Record<TopicId, RegExp[]>> = {
-      notazione: [/quinta sopra/i, /\+7\s*st/i, /unisono/i, /triade/i, /misolidi/i, /dorica/i],
-      'scala-cromatica': [/arpeggio/i, /triade/i, /toni interi/i, /misolidi/i, /dorica/i],
-      'scale-maggiori': [/lidia/i, /misolidi/i, /minore naturale/i, /dorica/i, /armonica/i],
-      'scala-minore-naturale': [/minore armonica/i, /minore dorica/i, /lidia/i, /misolidi/i],
-      'rivolti-triadi': [/settime/i, /settima/i],
+  await runTest('Modules 10-12 theory tables and Module 12 chordSequence audio progressions hold invariants', () => {
+    assert.equal(MAJOR_MODES.length, 7);
+    assert.equal(MINOR_MODES.length, 8);
+    assert.equal(CHORD_PROGRESSIONS.length, 8);
+    for (const m of [...MAJOR_MODES, ...MINOR_MODES]) {
+      assert.equal(m.semitones.length, 8);
+      assert.equal(m.semitones[0], 0);
+      assert.equal(m.semitones[7], 12);
+    }
+    const earProgSeq = generateDeterministicSequence({
+      topicId: 'progressioni-armoniche',
+      mode: 'ear',
+      skillLevel: 'advanced',
+      count: 12,
+      seed: 2026,
+    });
+    for (const q of earProgSeq) {
+      assert.ok(
+        q.audioPrompt?.chordSequence && q.audioPrompt.chordSequence.length >= 3,
+        `Missing chordSequence on ear progression question ${q.id}`,
+      );
+      for (const ch of q.audioPrompt.chordSequence) {
+        assert.ok(ch.length >= 3);
+        for (const midi of ch) {
+          assert.ok(midi >= 36 && midi <= 96);
+        }
+      }
+    }
+  });
+
+  await runTest('All keyboardAnswer specs across all 12 modules have unique pitch classes when matchByPitchClass=true', () => {
+    for (const tid of TOPIC_ORDER) {
+      for (const lvl of levels) {
+        const seq = generateDeterministicSequence({
+          topicId: tid,
+          mode: 'quiz',
+          skillLevel: lvl,
+          count: 30,
+          seed: 2026,
+        });
+        for (const q of seq) {
+          if (!q.keyboardAnswer) continue;
+          assert.ok(q.keyboardAnswer.expectedMidis.length > 0);
+          for (const m of q.keyboardAnswer.expectedMidis) {
+            assert.ok(m >= 36 && m <= 96, `Out-of-range keyboardAnswer MIDI ${m} in ${tid}:${q.id}`);
+          }
+          if (q.keyboardAnswer.matchByPitchClass) {
+            const pcs = new Set(q.keyboardAnswer.expectedMidis.map((m) => ((m % 12) + 12) % 12));
+            assert.equal(
+              pcs.size,
+              q.keyboardAnswer.expectedMidis.length,
+              `Duplicate pitch class in keyboardAnswer for ${tid}:${q.id}`,
+            );
+          }
+        }
+      }
+    }
+    // Verify 7-note modal scale keyboard answer across octaves (Module 10 C Dorico)
+    const dorianOk = evaluateKeyboardAnswer([62, 64, 65, 67, 69, 71, 72], {
+      expectedMidis: [62, 64, 65, 67, 69, 71, 72],
+      matchByPitchClass: true,
+      instruction: 'D Dorico',
+    });
+    assert.equal(dorianOk.isCorrect, true);
+  });
+
+  await runTest('Live REST API accepts all new modules 09-12 on POST /api/v1/engine/sequence', async () => {
+    for (const tid of ['scale-minori-arm-mel', 'modi-maggiori', 'modi-minori', 'progressioni-armoniche'] as const) {
+      const r = await fetch(`${API_BASE}/engine/sequence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          topicId: tid,
+          mode: tid === 'progressioni-armoniche' ? 'ear' : 'quiz',
+          skillLevel: 'intermediate',
+          count: 8,
+          seed: 4242,
+        }),
+      });
+      assert.equal(r.status, 200, `Failed HTTP /engine/sequence for ${tid}`);
+      const j = (await r.json()) as { count: number; questions: unknown[] };
+      assert.equal(j.count, 8);
+      assert.equal(j.questions.length, 8);
+    }
+  });
+
+  await runTest('Curriculum progression alignment: no unstudied modes or future-module concepts leak across all 12 modules', () => {
+    const forbiddenByTopic: Record<TopicId, RegExp[]> = {
+      notazione: [/quinta sopra/i, /\+7\s*st/i, /unisono/i, /triade/i, /misolidi/i, /dorica|dorico/i, /rivolto/i, /settima/i, /progressione/i],
+      'scala-cromatica': [/arpeggio/i, /triade/i, /toni interi/i, /misolidi/i, /dorica|dorico/i, /rivolto/i, /settima/i, /progressione/i],
+      'scale-maggiori': [/lidia|lidio/i, /misolidi/i, /minore naturale/i, /dorica|dorico/i, /armonica/i, /triade/i, /rivolto/i, /settima/i],
+      'scala-minore-naturale': [/minore armonica/i, /minore melodica/i, /minore dorica/i, /lidia|lidio/i, /misolidi/i, /rivolto/i, /settima/i, /triade/i],
+      intervalli: [/triade/i, /rivolto/i, /quadriade/i, /misolidi/i, /dorico/i, /progressione/i],
+      triadi: [/rivolto/i, /slash/i, /quadriade/i, /maj7/i, /m7b5/i, /misolidi/i, /lidio/i, /progressione/i],
+      'rivolti-triadi': [/quadriade/i, /maj7/i, /m7b5/i, /settime|settima/i, /misolidi/i, /lidio/i, /progressione/i],
+      'accordi-settima': [/minore armonica/i, /minore melodica/i, /lidio dominante/i, /superlocrio/i, /frigio dominante/i, /locrio #2/i, /progressione/i],
+      'scale-minori-arm-mel': [/dorico/i, /frigio/i, /lidio/i, /misolidio/i, /locrio/i, /superlocrio/i, /progressione/i],
+      'modi-maggiori': [/lidio dominante/i, /lidio aumentato/i, /superlocrio/i, /scala alterata/i, /frigio dominante/i, /locrio #2/i, /dorico b2/i, /misolidio b13/i],
+      'modi-minori': [/progressione armonica/i, /cadenza andalusa/i, /giro pop/i],
+      'progressioni-armoniche': [/superlocrio/i, /lidio dominante/i, /frigio dominante/i, /locrio #2/i],
     };
 
     for (const [tid, patterns] of Object.entries(forbiddenByTopic) as [TopicId, RegExp[]][]) {

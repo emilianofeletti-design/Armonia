@@ -102,7 +102,7 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
               >
                 <div className="flex items-center gap-2 text-xs">
                   <span className={`font-mono tabular-nums ${active ? 'text-white/80' : 'text-[#5562C8]'}`}>
-                    0{item.order}
+                    {String(item.order).padStart(2, '0')}
                   </span>
                   <span aria-hidden="true" className={active ? 'text-white/50' : 'text-[#C5CBE4]'}>
                     ·
@@ -125,7 +125,7 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
         <header className="space-y-3 border-b border-[#EEF0FA] pb-6">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#555C78]">
             <span className="font-mono tabular-nums text-[#5562C8] font-medium">
-              Modulo 0{lesson.order}
+              Modulo {String(lesson.order).padStart(2, '0')}
             </span>
             <span aria-hidden="true">·</span>
             <span>{lesson.estimatedMinutes} min di lettura</span>

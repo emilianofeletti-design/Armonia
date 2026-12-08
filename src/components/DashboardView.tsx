@@ -214,7 +214,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </button>
       </section>
 
-      {/* 8-Topic Interactive Curriculum Roadmap */}
+      {/* 12-Topic Interactive Curriculum Roadmap */}
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
@@ -222,7 +222,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Programma di Teoria ed Ear Training
             </h2>
             <p className="text-sm text-[#555C78] mt-0.5">
-              Otto moduli progressivi — dalla notazione alle settime e al circolo delle quinte — senza ripetizioni sistematiche.
+              Dodici moduli progressivi — dalla notazione ai modi e alle progressioni armoniche — senza ripetizioni sistematiche.
             </p>
           </div>
           <p className="text-xs text-[#555C78] font-mono tabular-nums">
@@ -246,7 +246,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div>
                   <div className="flex items-center justify-between gap-2 text-xs text-[#555C78]">
                     <span className="font-mono tabular-nums font-medium text-[#5562C8]">
-                      0{lesson.order}
+                      {String(lesson.order).padStart(2, '0')}
                     </span>
                     <div className="flex items-center gap-1.5 truncate">
                       <span>{lesson.estimatedMinutes} min</span>

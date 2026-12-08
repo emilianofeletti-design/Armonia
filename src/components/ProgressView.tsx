@@ -64,7 +64,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 return (
                   <tr key={lesson.id} className="hover:bg-[#FAFBFD]">
                     <td className="px-6 py-4">
-                      <span className="font-mono text-xs text-[#5562C8] mr-2">0{lesson.order}</span>
+                      <span className="font-mono text-xs text-[#5562C8] mr-2">
+                        {String(lesson.order).padStart(2, '0')}
+                      </span>
                       <span className="font-semibold text-[#171A2B]">{lesson.title}</span>
                     </td>
                     <td className="px-4 py-4 text-right font-mono tabular-nums text-[#171A2B]">

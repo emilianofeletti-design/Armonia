@@ -561,7 +561,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </div>
           </div>
 
-          {/* Topic Selection (8 Modules) */}
+          {/* Topic Selection (12 Modules) */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-[#555C78]">Argomento</label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -579,7 +579,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono text-[#5562C8] font-medium">0{item.order}</span>
+                      <span className="font-mono text-[#5562C8] font-medium">
+                        {String(item.order).padStart(2, '0')}
+                      </span>
                       <span className="font-mono tabular-nums text-[#7D85A2]">
                         {mode === 'ear'
                           ? `${masteryMap[item.id]?.earMastery ?? 0}%`

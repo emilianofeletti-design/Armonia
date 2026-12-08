@@ -220,6 +220,10 @@ const topicIdEnum = z.enum([
   'triadi',
   'rivolti-triadi',
   'accordi-settima',
+  'scale-minori-arm-mel',
+  'modi-maggiori',
+  'modi-minori',
+  'progressioni-armoniche',
 ]);
 
 const sequenceBodySchema = z.object({
@@ -244,7 +248,7 @@ const studyPlanBodySchema = z.object({
   skillLevel: z.enum(['beginner', 'intermediate', 'advanced']),
   dailyGoalMinutes: z.number().int().min(5).max(120),
   dailyGoalQuestions: z.number().int().min(5).max(100),
-  focusTopics: z.array(topicIdEnum).max(10),
+  focusTopics: z.array(topicIdEnum).max(12),
   reminderEnabled: z.boolean().optional(),
   reminderTime: z
     .string()

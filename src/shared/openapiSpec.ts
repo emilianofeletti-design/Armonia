@@ -38,6 +38,10 @@ export const OPENAPI_SPEC = {
           'triadi',
           'rivolti-triadi',
           'accordi-settima',
+          'scale-minori-arm-mel',
+          'modi-maggiori',
+          'modi-minori',
+          'progressioni-armoniche',
         ],
       },
       SequenceRequest: {
@@ -81,7 +85,7 @@ export const OPENAPI_SPEC = {
           dailyGoalQuestions: { type: 'integer', minimum: 5, maximum: 100 },
           focusTopics: {
             type: 'array',
-            maxItems: 10,
+            maxItems: 12,
             items: { $ref: '#/components/schemas/TopicId' },
           },
           reminderEnabled: { type: 'boolean' },
@@ -116,7 +120,7 @@ export const OPENAPI_SPEC = {
     },
     '/curriculum': {
       get: {
-        summary: 'Elenco completo degli 8 moduli di teoria musicale e ear training',
+        summary: 'Elenco completo dei 12 moduli di teoria musicale e ear training',
         tags: ['Curriculum'],
         responses: {
           '200': { description: 'Lista ordinata degli argomenti e delle lezioni offline' },

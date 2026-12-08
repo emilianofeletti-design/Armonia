@@ -246,6 +246,22 @@ class MusicAudioEngine {
       return Math.round((shiftedNotes.length * stepSec * 0.72 + 0.6) * 1000);
     }
 
+    // Chord progression sequence (Module 12)
+    if (Array.isArray(prompt.chordSequence) && prompt.chordSequence.length > 0) {
+      const chordStepSec = Math.max(0.65, stepSec * 1.15);
+      prompt.chordSequence.forEach((chord, chordIdx) => {
+        const startSec = 0.03 + chordIdx * chordStepSec;
+        const isLast = chordIdx === prompt.chordSequence!.length - 1;
+        const durSec = isLast ? chordStepSec * 1.25 : chordStepSec * 0.9;
+        chord.forEach((m) => {
+          const cand = m + shift;
+          const safeMidi = cand < 36 || cand > 96 ? m : cand;
+          this.playNote(safeMidi, durSec, 0.16, startSec);
+        });
+      });
+      return Math.round((prompt.chordSequence.length * chordStepSec + 0.5) * 1000);
+    }
+
     // Chord
     if (playbackStyle === 'arpeggio') {
       shiftedNotes.forEach((m, i) => {

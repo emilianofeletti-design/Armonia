@@ -1,10 +1,13 @@
 import {
+  CHORD_PROGRESSIONS,
   CHROMATIC_NOTES,
   CIRCLE_OF_FIFTHS,
   CONCRETE_SEVENTHS,
   CONCRETE_TRIADS,
   INTERVALS,
+  MAJOR_MODES,
   MAJOR_SCALES,
+  MINOR_MODES,
   NATURAL_MINOR_SCALES,
   NATURAL_NOTES,
   SEVENTH_TYPES,
@@ -1534,6 +1537,937 @@ function generateSettimePool(
   return pool;
 }
 
+function generateScaleMinoriArmMelPool(
+  mode: PracticeMode,
+  level: SkillLevel,
+  rng: () => number,
+): MusicQuestion[] {
+  const pool: MusicQuestion[] = [];
+  const maxDiff = maxDifficultyForLevel(level);
+
+  const minorVariants = [
+    {
+      root: 'Am',
+      tonic: 'A',
+      rootMidi: 57,
+      nat7: 'G',
+      arm7: 'G#',
+      mel6: 'F#',
+      armNotes: ['A', 'B', 'C', 'D', 'E', 'F', 'G#'],
+      melNotes: ['A', 'B', 'C', 'D', 'E', 'F#', 'G#'],
+      v7Chord: 'E7',
+      difficulty: 1,
+    },
+    {
+      root: 'Em',
+      tonic: 'E',
+      rootMidi: 64,
+      nat7: 'D',
+      arm7: 'D#',
+      mel6: 'C#',
+      armNotes: ['E', 'F#', 'G', 'A', 'B', 'C', 'D#'],
+      melNotes: ['E', 'F#', 'G', 'A', 'B', 'C#', 'D#'],
+      v7Chord: 'B7',
+      difficulty: 1,
+    },
+    {
+      root: 'Dm',
+      tonic: 'D',
+      rootMidi: 62,
+      nat7: 'C',
+      arm7: 'C#',
+      mel6: 'B',
+      armNotes: ['D', 'E', 'F', 'G', 'A', 'Bb', 'C#'],
+      melNotes: ['D', 'E', 'F', 'G', 'A', 'B', 'C#'],
+      v7Chord: 'A7',
+      difficulty: 1,
+    },
+    {
+      root: 'Cm',
+      tonic: 'C',
+      rootMidi: 60,
+      nat7: 'Bb',
+      arm7: 'B',
+      mel6: 'A',
+      armNotes: ['C', 'D', 'Eb', 'F', 'G', 'Ab', 'B'],
+      melNotes: ['C', 'D', 'Eb', 'F', 'G', 'A', 'B'],
+      v7Chord: 'G7',
+      difficulty: 1,
+    },
+    {
+      root: 'Gm',
+      tonic: 'G',
+      rootMidi: 67,
+      nat7: 'F',
+      arm7: 'F#',
+      mel6: 'E',
+      armNotes: ['G', 'A', 'Bb', 'C', 'D', 'Eb', 'F#'],
+      melNotes: ['G', 'A', 'Bb', 'C', 'D', 'E', 'F#'],
+      v7Chord: 'D7',
+      difficulty: 2,
+    },
+    {
+      root: 'Fm',
+      tonic: 'F',
+      rootMidi: 65,
+      nat7: 'Eb',
+      arm7: 'E',
+      mel6: 'D',
+      armNotes: ['F', 'G', 'Ab', 'Bb', 'C', 'Db', 'E'],
+      melNotes: ['F', 'G', 'Ab', 'Bb', 'C', 'D', 'E'],
+      v7Chord: 'C7',
+      difficulty: 2,
+    },
+    {
+      root: 'Bm',
+      tonic: 'B',
+      rootMidi: 59,
+      nat7: 'A',
+      arm7: 'A#',
+      mel6: 'G#',
+      armNotes: ['B', 'C#', 'D', 'E', 'F#', 'G', 'A#'],
+      melNotes: ['B', 'C#', 'D', 'E', 'F#', 'G#', 'A#'],
+      v7Chord: 'F#7',
+      difficulty: 3,
+    },
+  ];
+
+  const allowedKeys = minorVariants.filter((k) => k.difficulty <= maxDiff);
+  const allArm7 = minorVariants.map((k) => k.arm7);
+  const allMelPairs = minorVariants.map((k) => `${k.mel6} e ${k.arm7}`);
+  const allV7s = minorVariants.map((k) => k.v7Chord);
+
+  if (mode === 'quiz') {
+    for (const k of allowedKeys) {
+      // 1. Leading tone in Harmonic Minor + keyboard construction
+      const pick7 = pickDistractors(allArm7, k.arm7, 3, rng);
+      const armMidis = [0, 2, 3, 5, 7, 8, 11, 12].map((o) => k.rootMidi + o);
+      pool.push({
+        id: `minam_arm7_${k.root}`,
+        signatureHash: `min-arm-mel:quiz:arm7:${k.root}`,
+        topicId: 'scale-minori-arm-mel',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `sensibile_armonica_${k.root}`,
+        prompt: `Qual è il 7° grado innalzato (sensibile) della scala di ${k.root} Armonica?`,
+        subPrompt: 'Minore Armonica · Innalzamento del 7° grado',
+        options: pick7.options,
+        correctIndex: pick7.correctIndex,
+        explanation: `In ${k.root} naturale il 7° grado è ${k.nat7}; innalzandolo di un semitono si ottiene la sensibile ${k.arm7} (${k.armNotes.join(' – ')}).`,
+        audioPrompt: { kind: 'scale', midiNotes: armMidis, playbackStyle: 'melodic-up', tempoBpm: 126 },
+        revealKeyboardMidi: armMidis.slice(0, 7),
+        keyboardAnswer: {
+          expectedMidis: [k.rootMidi + 11],
+          matchByPitchClass: true,
+          anchorMidi: k.rootMidi,
+          instruction: `Con la tonica ${k.tonic} evidenziata, tocca il 7° grado (sensibile) di ${k.root} Armonica.`,
+        },
+        parMs: 5200,
+      });
+
+      // 2. Melodic Minor 6th and 7th degrees
+      const correctPair = `${k.mel6} e ${k.arm7}`;
+      const pickMel = pickDistractors(allMelPairs, correctPair, 3, rng);
+      const melMidis = [0, 2, 3, 5, 7, 9, 11, 12].map((o) => k.rootMidi + o);
+      pool.push({
+        id: `minam_mel67_${k.root}`,
+        signatureHash: `min-arm-mel:quiz:mel67:${k.root}`,
+        topicId: 'scale-minori-arm-mel',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `sesta_settima_melodica_${k.root}`,
+        prompt: `Quali sono il 6° e il 7° grado della scala di ${k.root} Melodica ascendente?`,
+        subPrompt: 'Minore Melodica · 6ª maggiore e 7ª maggiore',
+        options: pickMel.options,
+        correctIndex: pickMel.correctIndex,
+        explanation: `${k.root} Melodica innalza sia il 6° (${k.mel6}) sia il 7° (${k.arm7}) grado rispetto alla minore naturale: [${k.melNotes.join(' – ')}].`,
+        audioPrompt: { kind: 'scale', midiNotes: melMidis, playbackStyle: 'melodic-up', tempoBpm: 128 },
+        revealKeyboardMidi: melMidis.slice(0, 7),
+        keyboardAnswer: {
+          expectedMidis: melMidis.slice(0, 7),
+          matchByPitchClass: true,
+          anchorMidi: k.rootMidi,
+          instruction: `Costruisci le 7 note di ${k.root} Melodica ascendente sulla tastiera.`,
+        },
+        parMs: 5600,
+      });
+
+      // 3. Dominant V7 generated by Harmonic/Melodic Minor
+      const pickV7 = pickDistractors(allV7s, k.v7Chord, 3, rng);
+      pool.push({
+        id: `minam_v7_${k.root}`,
+        signatureHash: `min-arm-mel:quiz:v7:${k.root}`,
+        topicId: 'scale-minori-arm-mel',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `dominante_v7_${k.root}`,
+        prompt: `Quale accordo di settima di dominante nasce sul V grado di ${k.root} Armonica?`,
+        subPrompt: 'Funzione della sensibile nella cadenza V7 → i',
+        options: pickV7.options,
+        correctIndex: pickV7.correctIndex,
+        explanation: `La sensibile ${k.arm7} diventa la 3ª maggiore dell’accordo sul V grado, generando ${k.v7Chord} che risolve su ${k.root}.`,
+        revealKeyboardMidi: [k.rootMidi + 7, k.rootMidi + 11, k.rootMidi + 14, k.rootMidi + 17],
+        parMs: 5400,
+      });
+    }
+
+    // 4. Structural & interval questions across harmonic/melodic minor
+    const theoryQs = [
+      {
+        id: 'minam_aug2',
+        hash: 'min-arm-mel:quiz:aug2',
+        tag: 'intervallo_2aum',
+        prompt: 'Quale intervallo caratteristico si forma tra il 6° grado (b6) e il 7° grado (7) nella Minore Armonica?',
+        correct: '2ª aumentata (3 semitoni)',
+        choices: ['2ª aumentata (3 semitoni)', '2ª maggiore (2 semitoni)', '2ª minore (1 semitono)', '4ª giusta (5 semitoni)'],
+        exp: 'Tra b6 (8 ST) e 7M (11 ST) intercorrono esattamente 3 semitoni (una 2ª aumentata), fonte del timbro esotico della minore armonica.',
+        midis: [65, 68],
+      },
+      {
+        id: 'minam_mel_why',
+        hash: 'min-arm-mel:quiz:melwhy',
+        tag: 'scopo_melodica',
+        prompt: 'Perché nasce storicamente la scala Minore Melodica rispetto alla Minore Armonica?',
+        correct: 'Innalza il 6° grado per eliminare il salto di 2ª aumentata tra b6 e 7',
+        choices: [
+          'Innalza il 6° grado per eliminare il salto di 2ª aumentata tra b6 e 7',
+          'Abbassa il 5° grado per creare un tritono con la tonica',
+          'Elimina la 3ª minore rendendo la scala uguale alla maggiore',
+          'Raddoppia il numero di note fino a 12 semitoni',
+        ],
+        exp: 'Innalzando il 6° grado a 6ª maggiore, la distanza tra 6° e 7° grado torna a essere un tono intero (2 ST), rendendo fluida la melodia.',
+        midis: [57, 59, 60, 62, 64, 66, 68, 69],
+      },
+      {
+        id: 'minam_tonic_chord',
+        hash: 'min-arm-mel:quiz:tonichord',
+        tag: 'accordo_tonica_arm',
+        prompt: 'Quale quadriade si costruisce sul I grado sia della Minore Armonica che della Minore Melodica?',
+        correct: 'Minore con settima maggiore: m(maj7)',
+        choices: [
+          'Minore con settima maggiore: m(maj7)',
+          'Minore settima standard: m7',
+          'Settima di dominante: 7',
+          'Semidiminuito: m7b5',
+        ],
+        exp: 'Sovrapponendo 1–b3–5–7M si ottiene l’accordo m(maj7), simbolo tipico della tonica in minore armonica e melodica.',
+        midis: [57, 60, 64, 68],
+      },
+      {
+        id: 'minam_tetrachord',
+        hash: 'min-arm-mel:quiz:tetrachord',
+        tag: 'tetracordo_superiore',
+        prompt: 'Quali gradi differenziano la Minore Melodica ascendente dalla Scala Maggiore parallela?',
+        correct: 'Solo il 3° grado (b3 invece di 3M)',
+        choices: [
+          'Solo il 3° grado (b3 invece di 3M)',
+          'Sia il 3° che il 6° grado (b3, b6)',
+          'Il 3°, il 6° e il 7° grado (b3, b6, b7)',
+          'Solo il 7° grado (b7)',
+        ],
+        exp: 'La Minore Melodica ha formula 1–2–b3–4–5–6–7: è identica a una Scala Maggiore tranne che per la 3ª minore (b3).',
+        midis: [60, 62, 63, 65, 67, 69, 71, 72],
+      },
+    ];
+
+    for (const t of theoryQs) {
+      const pick = pickDistractors(t.choices, t.correct, 3, rng);
+      pool.push({
+        id: t.id,
+        signatureHash: t.hash,
+        topicId: 'scale-minori-arm-mel',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: t.tag,
+        prompt: t.prompt,
+        subPrompt: 'Teoria delle Scale Minori Armonica e Melodica',
+        options: pick.options,
+        correctIndex: pick.correctIndex,
+        explanation: t.exp,
+        audioPrompt: { kind: 'scale', midiNotes: t.midis, playbackStyle: 'melodic-up', tempoBpm: 126 },
+        revealKeyboardMidi: t.midis,
+        parMs: 5600,
+      });
+    }
+  } else {
+    // EAR TRAINING: Distinguish Natural vs Harmonic vs Melodic Minor vs Major across minor roots
+    const scaleFlavors = [
+      {
+        name: 'Minore Naturale (b6, b7)',
+        offsets: [0, 2, 3, 5, 7, 8, 10, 12],
+        tag: 'ear_min_nat',
+        desc: 'Mantiene sia il 6° sia il 7° grado minori (nessuna sensibile verso la tonica).',
+      },
+      {
+        name: 'Minore Armonica (b6, 7M — salto 2ª aum.)',
+        offsets: [0, 2, 3, 5, 7, 8, 11, 12],
+        tag: 'ear_min_arm',
+        desc: 'Combina 6ª minore (b6) e 7ª maggiore (7M), creando il salto drammatico di 3 semitoni.',
+      },
+      {
+        name: 'Minore Melodica (6M, 7M — suono fluido)',
+        offsets: [0, 2, 3, 5, 7, 9, 11, 12],
+        tag: 'ear_min_mel',
+        desc: 'Innalza sia il 6° sia il 7° grado: parte bassa minore (b3), parte alta maggiore (6M, 7M).',
+      },
+      {
+        name: 'Scala Maggiore parallela (3M, 6M, 7M)',
+        offsets: [0, 2, 4, 5, 7, 9, 11, 12],
+        tag: 'ear_maj_par',
+        desc: 'Ha la 3ª maggiore (3M) oltre a 6M e 7M: suono interamente maggiore.',
+      },
+    ];
+    const flavorNames = scaleFlavors.map((f) => f.name);
+
+    const earRoots = allowedKeys.slice(0, 5);
+    for (const k of earRoots) {
+      for (const fl of scaleFlavors) {
+        const shuffled = deterministicShuffle(flavorNames, rng);
+        pool.push({
+          id: `minam_ear_${k.root}_${fl.tag}`,
+          signatureHash: `min-arm-mel:ear:${k.root}:${fl.tag}`,
+          topicId: 'scale-minori-arm-mel',
+          mode: 'ear',
+          skillLevel: level,
+          conceptTag: `${fl.tag}_${k.root}`,
+          prompt: `Ascolta la scala sulla tonica ${k.tonic}: quale variante minore (o maggiore) riconosci?`,
+          subPrompt: 'Ear Training · Confronto Naturale / Armonica / Melodica',
+          options: shuffled,
+          correctIndex: shuffled.indexOf(fl.name),
+          explanation: `${fl.name} su ${k.tonic}: ${fl.desc}`,
+          audioPrompt: {
+            kind: 'scale',
+            midiNotes: fl.offsets.map((o) => k.rootMidi + o),
+            playbackStyle: 'melodic-up',
+            tempoBpm: 122,
+          },
+          revealKeyboardMidi: fl.offsets.slice(0, 7).map((o) => k.rootMidi + o),
+          parMs: 6200,
+        });
+      }
+    }
+  }
+
+  return pool;
+}
+
+function generateModiMaggioriPool(
+  mode: PracticeMode,
+  level: SkillLevel,
+  rng: () => number,
+): MusicQuestion[] {
+  const pool: MusicQuestion[] = [];
+  const maxDiff = maxDifficultyForLevel(level);
+  const allowedModes = MAJOR_MODES.filter((m) => m.difficulty <= maxDiff);
+  const allModeNames = MAJOR_MODES.map((m) => m.name);
+  const allCharacteristics = MAJOR_MODES.map((m) => m.characteristicNote);
+  const allChordLabels = MAJOR_MODES.map((m) => m.chordQualityLabel);
+
+  if (mode === 'quiz') {
+    for (const m of MAJOR_MODES) {
+      // 1. Characteristic note of each mode
+      const charPick = pickDistractors(allCharacteristics, m.characteristicNote, 3, rng);
+      const cMidis = m.semitones.map((o) => 60 + o);
+      pool.push({
+        id: `modmaj_char_${m.id}`,
+        signatureHash: `modi-maggiori:quiz:char:${m.id}`,
+        topicId: 'modi-maggiori',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `caratteristica_${m.id}`,
+        prompt: `Quale nota o intervallo caratterizza maggiormente il modo ${m.name}?`,
+        subPrompt: `Grado ${m.degreeRoman} della Scala Maggiore`,
+        options: charPick.options,
+        correctIndex: charPick.correctIndex,
+        explanation: `Il modo ${m.name} (${m.degreeRoman} grado) si riconosce per: ${m.characteristicNote}.`,
+        audioPrompt: { kind: 'scale', midiNotes: cMidis, playbackStyle: 'melodic-up', tempoBpm: 126 },
+        revealKeyboardMidi: cMidis.slice(0, 7),
+        parMs: 5400,
+      });
+
+      // 2. Harmonized chord quality on degree
+      const chordPick = pickDistractors(allChordLabels, m.chordQualityLabel, 3, rng);
+      pool.push({
+        id: `modmaj_harm_${m.id}`,
+        signatureHash: `modi-maggiori:quiz:harm:${m.id}`,
+        topicId: 'modi-maggiori',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `armonizzazione_${m.id}`,
+        prompt: `Quale quadriade nasce armonizzando il ${m.degreeRoman} grado (modo ${m.name}) della Scala Maggiore?`,
+        subPrompt: 'Armonizzazione a 4 voci della Scala Maggiore',
+        options: chordPick.options,
+        correctIndex: chordPick.correctIndex,
+        explanation: `Sul ${m.degreeRoman} grado (${m.name}) della scala maggiore si costruisce l’accordo ${m.chordQualityLabel} (es. in Do: ${m.chordSymbolOnC}).`,
+        revealKeyboardMidi: cMidis.slice(0, 7),
+        keyboardAnswer: {
+          expectedMidis: cMidis.slice(0, 7),
+          matchByPitchClass: true,
+          anchorMidi: 60,
+          instruction: `Costruisci il modo C ${m.name} sulla tastiera partendo dalla tonica C evidenziata.`,
+        },
+        parMs: 5200,
+      });
+    }
+
+    // 3. Concrete Scale-Chord relation across tonalities C, G, F, D
+    const chordScaleRelations = [
+      { chord: 'Dm7', key: 'Do Maggiore (II)', modeName: 'Dorico', rootMidi: 62, offsets: MAJOR_MODES[1].semitones },
+      { chord: 'Em7', key: 'Do Maggiore (III)', modeName: 'Frigio', rootMidi: 64, offsets: MAJOR_MODES[2].semitones },
+      { chord: 'Fmaj7', key: 'Do Maggiore (IV)', modeName: 'Lidio', rootMidi: 65, offsets: MAJOR_MODES[3].semitones },
+      { chord: 'G7', key: 'Do Maggiore (V)', modeName: 'Misolidio', rootMidi: 67, offsets: MAJOR_MODES[4].semitones },
+      { chord: 'Am7', key: 'Do Maggiore (VI)', modeName: 'Eolio (Minore Naturale)', rootMidi: 57, offsets: MAJOR_MODES[5].semitones },
+      { chord: 'Bm7b5', key: 'Do Maggiore (VII)', modeName: 'Locrio', rootMidi: 59, offsets: MAJOR_MODES[6].semitones },
+      { chord: 'Am7', key: 'Sol Maggiore (II)', modeName: 'Dorico', rootMidi: 57, offsets: MAJOR_MODES[1].semitones },
+      { chord: 'D7', key: 'Sol Maggiore (V)', modeName: 'Misolidio', rootMidi: 62, offsets: MAJOR_MODES[4].semitones },
+      { chord: 'Cmaj7', key: 'Sol Maggiore (IV)', modeName: 'Lidio', rootMidi: 60, offsets: MAJOR_MODES[3].semitones },
+      { chord: 'Gm7', key: 'Fa Maggiore (II)', modeName: 'Dorico', rootMidi: 67, offsets: MAJOR_MODES[1].semitones },
+      { chord: 'C7', key: 'Fa Maggiore (V)', modeName: 'Misolidio', rootMidi: 60, offsets: MAJOR_MODES[4].semitones },
+      { chord: 'Bbmaj7', key: 'Fa Maggiore (IV)', modeName: 'Lidio', rootMidi: 58, offsets: MAJOR_MODES[3].semitones },
+    ];
+
+    for (let i = 0; i < chordScaleRelations.length; i++) {
+      const rel = chordScaleRelations[i];
+      const pick = pickDistractors(allModeNames, rel.modeName, 3, rng);
+      const midis = rel.offsets.map((o) => rel.rootMidi + o);
+      pool.push({
+        id: `modmaj_rel_${i}_${rel.chord}`,
+        signatureHash: `modi-maggiori:quiz:rel:${i}:${rel.chord}:${rel.modeName}`,
+        topicId: 'modi-maggiori',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `relazione_${rel.modeName.split(' ')[0]}`,
+        prompt: `Su un accordo ${rel.chord} in funzione di ${rel.key}, quale modo della scala madre suona in relazione scala–accordo?`,
+        subPrompt: 'Relazione Scala–Accordo · Improvvisazione e Armonia',
+        options: pick.options,
+        correctIndex: pick.correctIndex,
+        explanation: `${rel.chord} occupa quel grado in ${rel.key}: il modo associato è quindi ${rel.modeName} dalla stessa tonica dell’accordo.`,
+        audioPrompt: { kind: 'scale', midiNotes: midis, playbackStyle: 'melodic-up', tempoBpm: 126 },
+        revealKeyboardMidi: midis.slice(0, 7),
+        parMs: 5500,
+      });
+    }
+  } else {
+    // EAR TRAINING: Identify major modes by ear across roots C, D, F, G (beginner=4 modes*4 roots=16; int=6*4=24; adv=7*4=28)
+    const earRoots = [
+      { label: 'C (Do)', midi: 60 },
+      { label: 'D (Re)', midi: 62 },
+      { label: 'F (Fa)', midi: 65 },
+      { label: 'G (Sol)', midi: 67 },
+    ];
+    const earOptions = allowedModes.map((m) => m.name);
+
+    for (const root of earRoots) {
+      for (const m of allowedModes) {
+        const pick = pickDistractors(earOptions, m.name, 3, rng);
+        const midis = m.semitones.map((o) => root.midi + o);
+        pool.push({
+          id: `modmaj_ear_${m.id}_${root.midi}`,
+          signatureHash: `modi-maggiori:ear:${m.id}:${root.midi}`,
+          topicId: 'modi-maggiori',
+          mode: 'ear',
+          skillLevel: level,
+          conceptTag: `ear_modo_${m.id}_${root.midi}`,
+          prompt: `Ascolta il modo costruito sulla tonica ${root.label}: quale modo riconosci?`,
+          subPrompt: 'Ear Training · Colori modali della Scala Maggiore',
+          options: pick.options,
+          correctIndex: pick.correctIndex,
+          explanation: `Era il modo ${m.name} (${m.degreeRoman} grado) — tratto tipico: ${m.characteristicNote}.`,
+          audioPrompt: { kind: 'scale', midiNotes: midis, playbackStyle: 'melodic-up', tempoBpm: 124 },
+          revealKeyboardMidi: midis.slice(0, 7),
+          parMs: 6200,
+        });
+      }
+    }
+  }
+
+  return pool;
+}
+
+function generateModiMinoriPool(
+  mode: PracticeMode,
+  level: SkillLevel,
+  rng: () => number,
+): MusicQuestion[] {
+  const pool: MusicQuestion[] = [];
+  const maxDiff = maxDifficultyForLevel(level);
+  const allowedModes = MINOR_MODES.filter((m) => m.difficulty <= maxDiff);
+  const allModeNames = MINOR_MODES.map((m) => m.name);
+  const allChordQualities = MINOR_MODES.map((m) => m.chordQualityLabel);
+  const allCharacteristics = MINOR_MODES.map((m) => m.characteristicNote);
+
+  if (mode === 'quiz') {
+    for (const m of MINOR_MODES) {
+      // 1. Mode -> Characteristic tension/intervals
+      const charPick = pickDistractors(allCharacteristics, m.characteristicNote, 3, rng);
+      const midis = m.semitones.map((o) => 60 + o);
+      pool.push({
+        id: `modmin_char_${m.id}`,
+        signatureHash: `modi-minori:quiz:char:${m.id}`,
+        topicId: 'modi-minori',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `char_${m.id}`,
+        prompt: `Quali alterazioni o tensioni identificano il modo ${m.name}?`,
+        subPrompt: `${m.parentSystem === 'harmonic-minor' ? 'Sistema Minore Armonica' : 'Sistema Minore Melodica'} · ${m.degreeRoman}`,
+        options: charPick.options,
+        correctIndex: charPick.correctIndex,
+        explanation: `${m.name} (${m.degreeRoman}) è caratterizzato da: ${m.characteristicNote}.`,
+        audioPrompt: { kind: 'scale', midiNotes: midis, playbackStyle: 'melodic-up', tempoBpm: 124 },
+        revealKeyboardMidi: midis.slice(0, 7),
+        keyboardAnswer: {
+          expectedMidis: midis.slice(0, 7),
+          matchByPitchClass: true,
+          anchorMidi: 60,
+          instruction: `Costruisci il modo ${m.name} partendo da Do (C) evidenziato.`,
+        },
+        parMs: 5600,
+      });
+
+      // 2. Harmonized chord -> Mode
+      const modePick = pickDistractors(allModeNames, m.name, 3, rng);
+      pool.push({
+        id: `modmin_chord2mode_${m.id}`,
+        signatureHash: `modi-minori:quiz:c2m:${m.id}`,
+        topicId: 'modi-minori',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `relazione_${m.id}`,
+        prompt: `Quale modo minore si abbina per eccellenza all’accordo ${m.chordQualityLabel} (es. ${m.chordSymbolOnC})?`,
+        subPrompt: 'Armonizzazione e relazione scala–accordo minore',
+        options: modePick.options,
+        correctIndex: modePick.correctIndex,
+        explanation: `Su ${m.chordQualityLabel} (${m.degreeRoman}) la scelta idiomatica è ${m.name}.`,
+        audioPrompt: { kind: 'scale', midiNotes: midis, playbackStyle: 'melodic-up', tempoBpm: 124 },
+        revealKeyboardMidi: midis.slice(0, 7),
+        parMs: 5600,
+      });
+
+      // 3. Mode -> Chord Quality
+      const qualPick = pickDistractors(allChordQualities, m.chordQualityLabel, 3, rng);
+      pool.push({
+        id: `modmin_mode2chord_${m.id}`,
+        signatureHash: `modi-minori:quiz:m2c:${m.id}`,
+        topicId: 'modi-minori',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `accordo_${m.id}`,
+        prompt: `Quale accordo si ottiene armonizzando il grado ${m.degreeRoman} (${m.name})?`,
+        subPrompt: 'Armonizzazione delle scale minori',
+        options: qualPick.options,
+        correctIndex: qualPick.correctIndex,
+        explanation: `Il grado ${m.degreeRoman} (${m.name}) genera un accordo di qualità ${m.chordQualityLabel}.`,
+        revealKeyboardMidi: midis.slice(0, 7),
+        parMs: 5500,
+      });
+    }
+
+    // 4. Concrete applied harmonic situations
+    const appliedMinorModes = [
+      {
+        id: 'app_e7_am',
+        prompt: 'Su un accordo E7(b9) che risolve su La minore (V7 → i), quale modo della Minore Armonica di La suoni su Mi?',
+        correct: 'Frigio Dominante (Spagnola / V Arm)',
+        exp: 'La Minore Armonica suonata a partire dal suo V grado (E) produce E Frigio Dominante: E–F–G#–A–B–C–D.',
+        midis: [64, 65, 68, 69, 71, 72, 74, 76],
+      },
+      {
+        id: 'app_g7alt',
+        prompt: 'Su un accordo G7alt (con b9, #9, #11, b13) diretto verso Do, quale modo di Ab Minore Melodica usi su Sol?',
+        correct: 'Superlocrio / Scala Alterata',
+        exp: 'Il VII modo di Ab Minore Melodica partendo da G è G Superlocrio (Scala Alterata), contenente tutte le estensioni alterate.',
+        midis: [67, 68, 70, 71, 73, 75, 77, 79],
+      },
+      {
+        id: 'app_c7s11',
+        prompt: 'Su un accordo F7#11 (IV7 o sostituzione di tritono), quale modo di Do Minore Melodica si applica su Fa?',
+        correct: 'Lidio Dominante (Lidio b7)',
+        exp: 'Il IV grado di C Minore Melodica produce F Lidio Dominante (F–G–A–B–C–D–Eb), con #11 (B) e b7 (Eb).',
+        midis: [65, 67, 69, 71, 72, 74, 75, 77],
+      },
+      {
+        id: 'app_am7b5',
+        prompt: 'Su un IIm7b5 (Am7b5) in II–V–i minore, quale modo della Minore Melodica evita la b9 aspra offrendo una 9ª naturale?',
+        correct: 'Locrio #2 (Eolio b5)',
+        exp: 'Il VI grado di C Minore Melodica suonato su La è A Locrio #2 (A–B–C–D–Eb–F–G), molto più morbido del Locrio diatonico.',
+        midis: [57, 59, 60, 62, 63, 65, 67, 69],
+      },
+    ];
+
+    for (const app of appliedMinorModes) {
+      const pick = pickDistractors(allModeNames, app.correct, 3, rng);
+      pool.push({
+        id: `modmin_${app.id}`,
+        signatureHash: `modi-minori:quiz:${app.id}`,
+        topicId: 'modi-minori',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `applicazione_${app.id}`,
+        prompt: app.prompt,
+        subPrompt: 'Impiego pratico Scala–Accordo',
+        options: pick.options,
+        correctIndex: pick.correctIndex,
+        explanation: app.exp,
+        audioPrompt: { kind: 'scale', midiNotes: app.midis, playbackStyle: 'melodic-up', tempoBpm: 124 },
+        revealKeyboardMidi: app.midis.slice(0, 7),
+        parMs: 5800,
+      });
+    }
+  } else {
+    // EAR TRAINING: Hear & identify modes of Melodic/Harmonic Minor across 4 roots (4*4=16 beginner; 7*4=28 int; 8*4=32 adv)
+    const earRoots = [
+      { label: 'C (Do)', midi: 60 },
+      { label: 'D (Re)', midi: 62 },
+      { label: 'E (Mi)', midi: 64 },
+      { label: 'G (Sol)', midi: 67 },
+    ];
+    const earOptions = allowedModes.map((m) => m.name);
+
+    for (const root of earRoots) {
+      for (const m of allowedModes) {
+        const pick = pickDistractors(earOptions, m.name, 3, rng);
+        const midis = m.semitones.map((o) => root.midi + o);
+        pool.push({
+          id: `modmin_ear_${m.id}_${root.midi}`,
+          signatureHash: `modi-minori:ear:${m.id}:${root.midi}`,
+          topicId: 'modi-minori',
+          mode: 'ear',
+          skillLevel: level,
+          conceptTag: `ear_modmin_${m.id}_${root.midi}`,
+          prompt: `Ascolta il modo sulla tonica ${root.label}: quale modo del sistema minore riconosci?`,
+          subPrompt: 'Ear Training · Modi delle Scale Minori',
+          options: pick.options,
+          correctIndex: pick.correctIndex,
+          explanation: `Era ${m.name} (${m.degreeRoman}, accordo ${m.chordQualityLabel}) — ${m.characteristicNote}.`,
+          audioPrompt: { kind: 'scale', midiNotes: midis, playbackStyle: 'melodic-up', tempoBpm: 122 },
+          revealKeyboardMidi: midis.slice(0, 7),
+          parMs: 6400,
+        });
+      }
+    }
+  }
+
+  return pool;
+}
+
+function generateProgressioniPool(
+  mode: PracticeMode,
+  level: SkillLevel,
+  rng: () => number,
+): MusicQuestion[] {
+  const pool: MusicQuestion[] = [];
+  const maxDiff = maxDifficultyForLevel(level);
+  const allowedProgs = CHORD_PROGRESSIONS.filter((p) => p.difficulty <= maxDiff);
+  const allRomans = CHORD_PROGRESSIONS.map(
+    (p) => `${p.romans} (${p.tonalityType === 'major' ? 'Maggiore' : 'Minore nat.'})`,
+  );
+
+  const keyContexts: Record<
+    string,
+    { label: string; tonicMidi: number; major?: string[]; minor?: string[] }
+  > = {
+    C: { label: 'Do Maggiore (C)', tonicMidi: 60, major: ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'B°'] },
+    G: { label: 'Sol Maggiore (G)', tonicMidi: 55, major: ['G', 'Am', 'Bm', 'C', 'D', 'Em', 'F#°'] },
+    F: { label: 'Fa Maggiore (F)', tonicMidi: 53, major: ['F', 'Gm', 'Am', 'Bb', 'C', 'Dm', 'E°'] },
+    D: { label: 'Re Maggiore (D)', tonicMidi: 62, major: ['D', 'Em', 'F#m', 'G', 'A', 'Bm', 'C#°'] },
+    Am: { label: 'La Minore Naturale (Am)', tonicMidi: 57, minor: ['Am', 'B°', 'C', 'Dm', 'Em', 'F', 'G'] },
+    Dm: { label: 'Re Minore Naturale (Dm)', tonicMidi: 62, minor: ['Dm', 'E°', 'F', 'Gm', 'Am', 'Bb', 'C'] },
+    Em: { label: 'Mi Minore Naturale (Em)', tonicMidi: 64, minor: ['Em', 'F#°', 'G', 'Am', 'Bm', 'C', 'D'] },
+    Cm: { label: 'Do Minore Naturale (Cm)', tonicMidi: 60, minor: ['Cm', 'D°', 'Eb', 'Fm', 'Gm', 'Ab', 'Bb'] },
+  };
+
+  if (mode === 'quiz') {
+    // 1. Concrete Roman-to-Chords & Chords-to-Roman across major & natural minor keys
+    const concreteExercises = [
+      {
+        id: 'c_1451',
+        progId: 'maj_1_4_5_1',
+        key: keyContexts.C,
+        chords: 'C – F – G – C',
+        romans: 'I – IV – V – I (Maggiore)',
+        tag: 'prog_maj_1451',
+      },
+      {
+        id: 'g_1451',
+        progId: 'maj_1_4_5_1',
+        key: keyContexts.G,
+        chords: 'G – C – D – G',
+        romans: 'I – IV – V – I (Maggiore)',
+        tag: 'prog_maj_1451',
+      },
+      {
+        id: 'c_251',
+        progId: 'maj_2_5_1',
+        key: keyContexts.C,
+        chords: 'Dm – G – C',
+        romans: 'IIm – V – I (Maggiore)',
+        tag: 'prog_maj_251',
+      },
+      {
+        id: 'f_251',
+        progId: 'maj_2_5_1',
+        key: keyContexts.F,
+        chords: 'Gm – C – F',
+        romans: 'IIm – V – I (Maggiore)',
+        tag: 'prog_maj_251',
+      },
+      {
+        id: 'g_1564',
+        progId: 'maj_1_5_6_4',
+        key: keyContexts.G,
+        chords: 'G – D – Em – C',
+        romans: 'I – V – VIm – IV (Maggiore)',
+        tag: 'prog_maj_1564',
+      },
+      {
+        id: 'f_1564',
+        progId: 'maj_1_5_6_4',
+        key: keyContexts.F,
+        chords: 'F – C – Dm – Bb',
+        romans: 'I – V – VIm – IV (Maggiore)',
+        tag: 'prog_maj_1564',
+      },
+      {
+        id: 'c_1645',
+        progId: 'maj_1_6_4_5',
+        key: keyContexts.C,
+        chords: 'C – Am – F – G',
+        romans: 'I – VIm – IV – V (Maggiore)',
+        tag: 'prog_maj_1645',
+      },
+      {
+        id: 'am_1451',
+        progId: 'min_1_4_5_1',
+        key: keyContexts.Am,
+        chords: 'Am – Dm – Em – Am',
+        romans: 'i – iv – v – i (Minore nat.)',
+        tag: 'prog_min_1451',
+      },
+      {
+        id: 'dm_1451',
+        progId: 'min_1_4_5_1',
+        key: keyContexts.Dm,
+        chords: 'Dm – Gm – Am – Dm',
+        romans: 'i – iv – v – i (Minore nat.)',
+        tag: 'prog_min_1451',
+      },
+      {
+        id: 'am_1671',
+        progId: 'min_1_6_7_1',
+        key: keyContexts.Am,
+        chords: 'Am – F – G – Am',
+        romans: 'i – VI – VII – i (Minore nat.)',
+        tag: 'prog_min_1671',
+      },
+      {
+        id: 'em_1671',
+        progId: 'min_1_6_7_1',
+        key: keyContexts.Em,
+        chords: 'Em – C – D – Em',
+        romans: 'i – VI – VII – i (Minore nat.)',
+        tag: 'prog_min_1671',
+      },
+      {
+        id: 'am_1637',
+        progId: 'min_1_6_3_7',
+        key: keyContexts.Am,
+        chords: 'Am – F – C – G',
+        romans: 'i – VI – III – VII (Minore nat.)',
+        tag: 'prog_min_1637',
+      },
+      {
+        id: 'am_1765',
+        progId: 'min_1_7_6_5',
+        key: keyContexts.Am,
+        chords: 'Am – G – F – Em',
+        romans: 'i – VII – VI – v (Minore nat.)',
+        tag: 'prog_min_1765',
+      },
+    ];
+
+    const allChordsList = concreteExercises.map((e) => e.chords);
+
+    for (const ex of concreteExercises) {
+      const progDef = CHORD_PROGRESSIONS.find((p) => p.id === ex.progId)!;
+      const seq = progDef.chordOffsets.map((offsets) => offsets.map((o) => ex.key.tonicMidi + o));
+
+      // Forward: Roman -> concrete chords
+      const chPick = pickDistractors(allChordsList, ex.chords, 3, rng);
+      pool.push({
+        id: `prog_r2c_${ex.id}`,
+        signatureHash: `progressioni:quiz:r2c:${ex.id}`,
+        topicId: 'progressioni-armoniche',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `${ex.tag}_accordi`,
+        prompt: `In tonalità di ${ex.key.label}, quali accordi realizzano la progressione ${progDef.romans}?`,
+        subPrompt: `${progDef.displayName}`,
+        options: chPick.options,
+        correctIndex: chPick.correctIndex,
+        explanation: `In ${ex.key.label} la sequenza ${progDef.romans} corrisponde a ${ex.chords} (${progDef.functionPattern}).`,
+        audioPrompt: {
+          kind: 'chord',
+          midiNotes: seq[0],
+          chordSequence: seq,
+          playbackStyle: 'harmonic',
+          tempoBpm: 72,
+        },
+        revealKeyboardMidi: seq[0],
+        parMs: 5600,
+      });
+
+      // Reverse: concrete chords -> Roman analysis
+      const romPick = pickDistractors(allRomans, ex.romans, 3, rng);
+      pool.push({
+        id: `prog_c2r_${ex.id}`,
+        signatureHash: `progressioni:quiz:c2r:${ex.id}`,
+        topicId: 'progressioni-armoniche',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: `${ex.tag}_analisi`,
+        prompt: `In ${ex.key.label}, quale progressione romana rappresenta la sequenza ${ex.chords}?`,
+        subPrompt: 'Analisi armonica con numeri romani',
+        options: romPick.options,
+        correctIndex: romPick.correctIndex,
+        explanation: `${ex.chords} in ${ex.key.label} corrisponde a ${ex.romans}: ${progDef.functionPattern}.`,
+        audioPrompt: {
+          kind: 'chord',
+          midiNotes: seq[0],
+          chordSequence: seq,
+          playbackStyle: 'harmonic',
+          tempoBpm: 72,
+        },
+        revealKeyboardMidi: seq[seq.length - 1],
+        parMs: 5600,
+      });
+    }
+
+    // 2. Tonal functions & Keyboard chord completion in progressions
+    const functionQs = [
+      {
+        id: 'func_tonica',
+        prompt: 'Quali gradi nella Scala Maggiore condividono la funzione armonica di Tonica (stabilità / riposo)?',
+        correct: 'I, IIIm e VIm',
+        choices: ['I, IIIm e VIm', 'IV e V solamente', 'IIm e VII°', 'IV, V e VII°'],
+        exp: 'I, IIIm e VIm condividono due note con l’accordo di Tonica I (es. in C: C, Em, Am) e svolgono funzione di riposo/sostituzione.',
+        kbMidis: [60, 64, 67],
+        kbHint: 'Costruisci l’accordo di Tonica (I = C maggiore) in Do Maggiore.',
+      },
+      {
+        id: 'func_sottodominante',
+        prompt: 'Quali due accordi rappresentano la funzione di Sottodominante (movimento preparatorio) in Scala Maggiore?',
+        correct: 'IV (Maggiore) e IIm (Minore)',
+        choices: ['IV (Maggiore) e IIm (Minore)', 'I (Maggiore) e V (Maggiore)', 'IIIm e VIm', 'V e VII°'],
+        exp: 'Sia IV (es. F) sia IIm (es. Dm) contengono il 4° grado della scala e preparano naturalmente la Dominante V.',
+        kbMidis: [65, 69, 72],
+        kbHint: 'Costruisci l’accordo di Sottodominante IV (F maggiore) in Do Maggiore.',
+      },
+      {
+        id: 'func_dominante',
+        prompt: 'Quale funzione armonica spinge con maggiore tensione alla risoluzione sull’accordo I?',
+        correct: 'Dominante (V grado)',
+        choices: ['Dominante (V grado)', 'Tonica (I grado)', 'Sottodominante (IV grado)', 'Mediante (IIIm grado)'],
+        exp: 'L’accordo di Dominante (V) contiene la sensibile che tende verso la tonica I nelle cadenze autentiche V → I.',
+        kbMidis: [67, 71, 74],
+        kbHint: 'Costruisci l’accordo di Dominante V (G maggiore) in Do Maggiore.',
+      },
+      {
+        id: 'func_min_nat_v',
+        prompt: 'Nella Scala Minore Naturale pura (senza alterare il 7° grado), che qualità hanno gli accordi sul iv, v, VI e VII grado?',
+        correct: 'iv minore, v minore, VI maggiore, VII maggiore',
+        choices: [
+          'iv minore, v minore, VI maggiore, VII maggiore',
+          'IV maggiore, V maggiore, vi minore, vii° diminuito',
+          'Tutti e quattro sono accordi minori',
+          'Tutti e quattro sono accordi diminuiti',
+        ],
+        exp: 'Armonizzando la minore naturale (es. Am): i=Am, ii°=B°, III=C, iv=Dm, v=Em, VI=F, VII=G.',
+        kbMidis: [65, 69, 72],
+        kbHint: 'Costruisci l’accordo VI (F maggiore) tipico di Am – F – G – Am.',
+      },
+    ];
+
+    for (const fq of functionQs) {
+      const pick = pickDistractors(fq.choices, fq.correct, 3, rng);
+      pool.push({
+        id: `prog_${fq.id}`,
+        signatureHash: `progressioni:quiz:${fq.id}`,
+        topicId: 'progressioni-armoniche',
+        mode: 'quiz',
+        skillLevel: level,
+        conceptTag: fq.id,
+        prompt: fq.prompt,
+        subPrompt: 'Funzioni Tonali · Tonica, Sottodominante, Dominante',
+        options: pick.options,
+        correctIndex: pick.correctIndex,
+        explanation: fq.exp,
+        audioPrompt: { kind: 'chord', midiNotes: fq.kbMidis, playbackStyle: 'harmonic' },
+        revealKeyboardMidi: fq.kbMidis,
+        keyboardAnswer: {
+          expectedMidis: fq.kbMidis,
+          matchByPitchClass: true,
+          anchorMidi: fq.kbMidis[0],
+          instruction: fq.kbHint,
+        },
+        parMs: 5400,
+      });
+    }
+  } else {
+    // EAR TRAINING: Hear real multi-chord progressions transposed across Major & Natural Minor tonalities
+    const majorRoots = [
+      { label: 'Do Maggiore (C)', midi: 60 },
+      { label: 'Sol Maggiore (G)', midi: 55 },
+      { label: 'Fa Maggiore (F)', midi: 53 },
+      { label: 'Re Maggiore (D)', midi: 62 },
+    ];
+    const minorRoots = [
+      { label: 'La Minore (Am)', midi: 57 },
+      { label: 'Re Minore (Dm)', midi: 62 },
+      { label: 'Mi Minore (Em)', midi: 64 },
+      { label: 'Do Minore (Cm)', midi: 60 },
+    ];
+
+    const earOptionPool =
+      allowedProgs.length >= 4
+        ? allowedProgs.map((p) => `${p.romans} (${p.tonalityType === 'major' ? 'Maggiore' : 'Minore nat.'})`)
+        : allRomans;
+
+    for (const prog of allowedProgs) {
+      const roots = prog.tonalityType === 'major' ? majorRoots : minorRoots;
+      const correctLabel = `${prog.romans} (${prog.tonalityType === 'major' ? 'Maggiore' : 'Minore nat.'})`;
+
+      for (const r of roots) {
+        const seq = prog.chordOffsets.map((offsets) => offsets.map((o) => r.midi + o));
+        const pick = pickDistractors(earOptionPool, correctLabel, 3, rng);
+        pool.push({
+          id: `prog_ear_${prog.id}_${r.midi}`,
+          signatureHash: `progressioni:ear:${prog.id}:${r.midi}`,
+          topicId: 'progressioni-armoniche',
+          mode: 'ear',
+          skillLevel: level,
+          conceptTag: `ear_${prog.id}_${r.midi}`,
+          prompt: `Ascolta la sequenza completa di accordi in ${r.label}: quale progressione armonica senti?`,
+          subPrompt: 'Ear Training · Progressioni armoniche reali',
+          options: pick.options,
+          correctIndex: pick.correctIndex,
+          explanation: `La sequenza era ${correctLabel} (${prog.displayName}): ${prog.functionPattern}.`,
+          audioPrompt: {
+            kind: 'chord',
+            midiNotes: seq[0],
+            chordSequence: seq,
+            playbackStyle: 'harmonic',
+            tempoBpm: 72,
+          },
+          revealKeyboardMidi: seq[0],
+          parMs: 7500,
+        });
+      }
+    }
+  }
+
+  return pool;
+}
+
 export interface SequenceGenerationRequest {
   topicId: TopicId;
   mode: PracticeMode;
@@ -1577,6 +2511,18 @@ export function generateDeterministicSequence(req: SequenceGenerationRequest): M
       break;
     case 'accordi-settima':
       pool = generateSettimePool(req.mode, req.skillLevel, rng);
+      break;
+    case 'scale-minori-arm-mel':
+      pool = generateScaleMinoriArmMelPool(req.mode, req.skillLevel, rng);
+      break;
+    case 'modi-maggiori':
+      pool = generateModiMaggioriPool(req.mode, req.skillLevel, rng);
+      break;
+    case 'modi-minori':
+      pool = generateModiMinoriPool(req.mode, req.skillLevel, rng);
+      break;
+    case 'progressioni-armoniche':
+      pool = generateProgressioniPool(req.mode, req.skillLevel, rng);
       break;
   }
 

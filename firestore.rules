@@ -40,7 +40,11 @@ service cloud.firestore {
         'intervalli',
         'triadi',
         'rivolti-triadi',
-        'accordi-settima'
+        'accordi-settima',
+        'scale-minori-arm-mel',
+        'modi-maggiori',
+        'modi-minori',
+        'progressioni-armoniche'
       ];
     }
 
@@ -109,7 +113,7 @@ service cloud.firestore {
         && data.skillLevel is string && data.skillLevel in ['beginner', 'intermediate', 'advanced']
         && data.dailyGoalMinutes is number && data.dailyGoalMinutes >= 5 && data.dailyGoalMinutes <= 120
         && data.dailyGoalQuestions is number && data.dailyGoalQuestions >= 5 && data.dailyGoalQuestions <= 100
-        && isValidStringArray(data.focusTopics, 10)
+        && isValidStringArray(data.focusTopics, 12)
         && data.reminderEnabled is bool
         && data.reminderTime is string && data.reminderTime.size() == 5 && data.reminderTime.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
         && isValidReminderDays(data.reminderDays)

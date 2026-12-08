@@ -304,6 +304,322 @@ export const CIRCLE_OF_FIFTHS: CircleOfFifthsEntry[] = [
   { major: 'Ab', minor: 'Fm', fifthsStep: -4, accidentalsLabel: '4b (Bb, Eb, Ab, Db)', dominantOf: 'Db', difficulty: 3 },
 ];
 
+export interface ModeDefinition {
+  id: string;
+  degreeRoman: string;
+  name: string;
+  parentSystem: 'major' | 'melodic-minor' | 'harmonic-minor';
+  semitones: number[];
+  chordSymbolOnC: string;
+  chordQualityLabel: string;
+  characteristicNote: string;
+  difficulty: 1 | 2 | 3;
+}
+
+export const MAJOR_MODES: ModeDefinition[] = [
+  {
+    id: 'ionico',
+    degreeRoman: 'I',
+    name: 'Ionico (Maggiore)',
+    parentSystem: 'major',
+    semitones: [0, 2, 4, 5, 7, 9, 11, 12],
+    chordSymbolOnC: 'Cmaj7',
+    chordQualityLabel: 'Maj7 (I)',
+    characteristicNote: '4ª giusta e 7ª maggiore (tono di riposo)',
+    difficulty: 1,
+  },
+  {
+    id: 'dorico',
+    degreeRoman: 'II',
+    name: 'Dorico',
+    parentSystem: 'major',
+    semitones: [0, 2, 3, 5, 7, 9, 10, 12],
+    chordSymbolOnC: 'Dm7',
+    chordQualityLabel: 'm7 (II)',
+    characteristicNote: '6ª maggiore (13) su triade minore (b3, 6M, b7)',
+    difficulty: 1,
+  },
+  {
+    id: 'frigio',
+    degreeRoman: 'III',
+    name: 'Frigio',
+    parentSystem: 'major',
+    semitones: [0, 1, 3, 5, 7, 8, 10, 12],
+    chordSymbolOnC: 'Em7',
+    chordQualityLabel: 'm7 (III)',
+    characteristicNote: '2ª minore (b9) subito sopra la tonica',
+    difficulty: 2,
+  },
+  {
+    id: 'lidio',
+    degreeRoman: 'IV',
+    name: 'Lidio',
+    parentSystem: 'major',
+    semitones: [0, 2, 4, 6, 7, 9, 11, 12],
+    chordSymbolOnC: 'Fmaj7',
+    chordQualityLabel: 'Maj7 (#11) (IV)',
+    characteristicNote: '4ª eccedente (#11 / #4) su base maggiore',
+    difficulty: 1,
+  },
+  {
+    id: 'misolidio',
+    degreeRoman: 'V',
+    name: 'Misolidio',
+    parentSystem: 'major',
+    semitones: [0, 2, 4, 5, 7, 9, 10, 12],
+    chordSymbolOnC: 'G7',
+    chordQualityLabel: '7 Dominante (V)',
+    characteristicNote: '7ª minore (b7) con 3ª maggiore (suono blues/dominante)',
+    difficulty: 1,
+  },
+  {
+    id: 'eolio',
+    degreeRoman: 'VI',
+    name: 'Eolio (Minore Naturale)',
+    parentSystem: 'major',
+    semitones: [0, 2, 3, 5, 7, 8, 10, 12],
+    chordSymbolOnC: 'Am7',
+    chordQualityLabel: 'm7 (VI)',
+    characteristicNote: '6ª minore (b6) insieme a b3 e b7',
+    difficulty: 2,
+  },
+  {
+    id: 'locrio',
+    degreeRoman: 'VII',
+    name: 'Locrio',
+    parentSystem: 'major',
+    semitones: [0, 1, 3, 5, 6, 8, 10, 12],
+    chordSymbolOnC: 'Bm7b5',
+    chordQualityLabel: 'm7b5 Semidiminuito (VII)',
+    characteristicNote: '5ª diminuita (b5) e 2ª minore (b2)',
+    difficulty: 3,
+  },
+];
+
+export const MINOR_MODES: ModeDefinition[] = [
+  {
+    id: 'minore-melodico-i',
+    degreeRoman: 'I (Mel)',
+    name: 'Minore Melodico (Ipoionico)',
+    parentSystem: 'melodic-minor',
+    semitones: [0, 2, 3, 5, 7, 9, 11, 12],
+    chordSymbolOnC: 'Cm(maj7)',
+    chordQualityLabel: 'm(maj7) · Minore tonica',
+    characteristicNote: '3ª minore con 6ª maggiore e 7ª maggiore',
+    difficulty: 1,
+  },
+  {
+    id: 'dorico-b2',
+    degreeRoman: 'II (Mel)',
+    name: 'Dorico b2 (Frigio #6)',
+    parentSystem: 'melodic-minor',
+    semitones: [0, 1, 3, 5, 7, 9, 10, 12],
+    chordSymbolOnC: 'Dm7sus(b9)',
+    chordQualityLabel: 'm7 / 7sus(b9)',
+    characteristicNote: '2ª minore (b2) combinata con 6ª maggiore',
+    difficulty: 3,
+  },
+  {
+    id: 'lidio-aumentato',
+    degreeRoman: 'III (Mel)',
+    name: 'Lidio Aumentato (#5)',
+    parentSystem: 'melodic-minor',
+    semitones: [0, 2, 4, 6, 8, 9, 11, 12],
+    chordSymbolOnC: 'Ebmaj7#5',
+    chordQualityLabel: 'maj7#5',
+    characteristicNote: '4ª eccedente (#4) e 5ª aumentata (#5)',
+    difficulty: 2,
+  },
+  {
+    id: 'lidio-dominante',
+    degreeRoman: 'IV (Mel)',
+    name: 'Lidio Dominante (Lidio b7)',
+    parentSystem: 'melodic-minor',
+    semitones: [0, 2, 4, 6, 7, 9, 10, 12],
+    chordSymbolOnC: 'F7#11',
+    chordQualityLabel: '7(#11) Dominante non risolutiva',
+    characteristicNote: '4ª eccedente (#11) + 7ª minore (b7)',
+    difficulty: 1,
+  },
+  {
+    id: 'misolidio-b13',
+    degreeRoman: 'V (Mel)',
+    name: 'Misolidio b13 (Indù)',
+    parentSystem: 'melodic-minor',
+    semitones: [0, 2, 4, 5, 7, 8, 10, 12],
+    chordSymbolOnC: 'G7(b13)',
+    chordQualityLabel: '7(b13)',
+    characteristicNote: '3ª maggiore, 6ª minore (b13) e 7ª minore',
+    difficulty: 2,
+  },
+  {
+    id: 'locrio-nat2',
+    degreeRoman: 'VI (Mel)',
+    name: 'Locrio #2 (Eolio b5)',
+    parentSystem: 'melodic-minor',
+    semitones: [0, 2, 3, 5, 6, 8, 10, 12],
+    chordSymbolOnC: 'Am7b5(9)',
+    chordQualityLabel: 'm7b5 (con 9ª naturale)',
+    characteristicNote: '9ª naturale (#2) sul semidiminuito',
+    difficulty: 2,
+  },
+  {
+    id: 'superlocrio-alterata',
+    degreeRoman: 'VII (Mel)',
+    name: 'Superlocrio / Scala Alterata',
+    parentSystem: 'melodic-minor',
+    semitones: [0, 1, 3, 4, 6, 8, 10, 12],
+    chordSymbolOnC: 'B7alt (G7alt)',
+    chordQualityLabel: '7alt (b9, #9, #11, b13)',
+    characteristicNote: 'Tutte le estensioni alterate sulla dominante V7alt',
+    difficulty: 1,
+  },
+  {
+    id: 'frigio-dominante',
+    degreeRoman: 'V (Arm)',
+    name: 'Frigio Dominante (Spagnola / V Arm)',
+    parentSystem: 'harmonic-minor',
+    semitones: [0, 1, 4, 5, 7, 8, 10, 12],
+    chordSymbolOnC: 'E7(b9,b13)',
+    chordQualityLabel: 'V7(b9) in minore',
+    characteristicNote: 'Seconda aumentata tra b2 e 3ª maggiore su V7 di minore',
+    difficulty: 1,
+  },
+];
+
+export interface ChordProgressionDef {
+  id: string;
+  tonalityType: 'major' | 'minor';
+  romans: string;
+  displayName: string;
+  functionPattern: string;
+  exampleInCOrAm: string;
+  chordOffsets: number[][]; // semitone offsets relative to tonic MIDI
+  difficulty: 1 | 2 | 3;
+}
+
+export const CHORD_PROGRESSIONS: ChordProgressionDef[] = [
+  {
+    id: 'maj_1_4_5_1',
+    tonalityType: 'major',
+    romans: 'I – IV – V – I',
+    displayName: 'Cadenza Completa Classica (I – IV – V – I)',
+    functionPattern: 'Tonica → Sottodominante → Dominante → Tonica',
+    exampleInCOrAm: 'C – F – G – C',
+    chordOffsets: [
+      [0, 4, 7],
+      [5, 9, 12],
+      [7, 11, 14],
+      [0, 4, 7],
+    ],
+    difficulty: 1,
+  },
+  {
+    id: 'maj_2_5_1',
+    tonalityType: 'major',
+    romans: 'IIm – V – I',
+    displayName: 'Cadenza Jazz / Moderna (II – V – I)',
+    functionPattern: 'Sottodominante (II) → Dominante (V) → Tonica (I)',
+    exampleInCOrAm: 'Dm – G – C (o Dm7 – G7 – Cmaj7)',
+    chordOffsets: [
+      [2, 5, 9],
+      [7, 11, 14],
+      [0, 4, 7],
+    ],
+    difficulty: 1,
+  },
+  {
+    id: 'maj_1_5_6_4',
+    tonalityType: 'major',
+    romans: 'I – V – VIm – IV',
+    displayName: 'Giro Pop Universale (I – V – VIm – IV)',
+    functionPattern: 'Tonica → Dominante → Relativa Minore → Sottodominante',
+    exampleInCOrAm: 'C – G – Am – F',
+    chordOffsets: [
+      [0, 4, 7],
+      [7, 11, 14],
+      [9, 12, 16],
+      [5, 9, 12],
+    ],
+    difficulty: 1,
+  },
+  {
+    id: 'maj_1_6_4_5',
+    tonalityType: 'major',
+    romans: 'I – VIm – IV – V',
+    displayName: 'Giro Armonico degli Anni ’50 (I – VIm – IV – V)',
+    functionPattern: 'Tonica → VI → IV → Dominante V',
+    exampleInCOrAm: 'C – Am – F – G',
+    chordOffsets: [
+      [0, 4, 7],
+      [9, 12, 16],
+      [5, 9, 12],
+      [7, 11, 14],
+    ],
+    difficulty: 2,
+  },
+  {
+    id: 'min_1_4_5_1',
+    tonalityType: 'minor',
+    romans: 'i – iv – v – i',
+    displayName: 'Giro Minore Naturale Base (i – iv – v – i)',
+    functionPattern: 'Tonica minore → Sottodominante minore → Dominante naturale → Tonica',
+    exampleInCOrAm: 'Am – Dm – Em – Am',
+    chordOffsets: [
+      [0, 3, 7],
+      [5, 8, 12],
+      [7, 10, 14],
+      [0, 3, 7],
+    ],
+    difficulty: 1,
+  },
+  {
+    id: 'min_1_6_7_1',
+    tonalityType: 'minor',
+    romans: 'i – VI – VII – i',
+    displayName: 'Cadenza Eolica / Epica (i – VI – VII – i)',
+    functionPattern: 'Tonica minore → bVI maggiore → bVII maggiore → Tonica',
+    exampleInCOrAm: 'Am – F – G – Am',
+    chordOffsets: [
+      [0, 3, 7],
+      [8, 12, 15],
+      [10, 14, 17],
+      [0, 3, 7],
+    ],
+    difficulty: 1,
+  },
+  {
+    id: 'min_1_6_3_7',
+    tonalityType: 'minor',
+    romans: 'i – VI – III – VII',
+    displayName: 'Progressione Minore Moderna (i – VI – III – VII)',
+    functionPattern: 'Tonica → bVI → Relativa Maggiore III → bVII',
+    exampleInCOrAm: 'Am – F – C – G',
+    chordOffsets: [
+      [0, 3, 7],
+      [8, 12, 15],
+      [3, 7, 10],
+      [10, 14, 17],
+    ],
+    difficulty: 2,
+  },
+  {
+    id: 'min_1_7_6_5',
+    tonalityType: 'minor',
+    romans: 'i – VII – VI – v',
+    displayName: 'Cadenza Andalusa Discendente (i – VII – VI – v)',
+    functionPattern: 'Basso diatonico discendente naturale (1 → b7 → b6 → 5)',
+    exampleInCOrAm: 'Am – G – F – Em',
+    chordOffsets: [
+      [0, 3, 7],
+      [10, 14, 17],
+      [8, 12, 15],
+      [7, 10, 14],
+    ],
+    difficulty: 3,
+  },
+];
+
 export function midiToFrequency(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
@@ -324,6 +640,10 @@ export const TOPIC_ORDER: TopicId[] = [
   'triadi',
   'rivolti-triadi',
   'accordi-settima',
+  'scale-minori-arm-mel',
+  'modi-maggiori',
+  'modi-minori',
+  'progressioni-armoniche',
 ];
 
 export const CURRICULUM_LESSONS: TopicLesson[] = [
@@ -732,6 +1052,214 @@ export const CURRICULUM_LESSONS: TopicLesson[] = [
         ['Minore Settima', 'Cm7', '0 – 3 – 7 – 10', 'C – Eb – G – Bb'],
         ['Semidiminuito', 'Cm7b5', '0 – 3 – 6 – 10', 'C – Eb – Gb – Bb'],
         ['Settima Diminuita', 'C°7', '0 – 3 – 6 – 9', 'C – Eb – Gb – Bbb'],
+      ],
+    },
+  },
+  {
+    id: 'scale-minori-arm-mel',
+    order: 9,
+    title: 'Scale Minori Armonica e Melodica',
+    shortTitle: 'Min. Arm. & Mel.',
+    subtitle: 'Sensibile al 7° grado nella minore armonica e innalzamento del 6° e 7° grado nella minore melodica.',
+    estimatedMinutes: 10,
+    accentHue: 'plum',
+    summary:
+      'Per creare una vera cadenza dominante V7 → i in tonalità minore, la scala minore armonica innalza il 7° grado (sensibile), mentre la scala minore melodica innalza anche il 6° grado per eliminare il salto di seconda aumentata.',
+    earTrainingFocus: 'Distinguere a orecchio Minore Naturale (b6, b7), Minore Armonica (b6, 7M — suono esotico/classico) e Minore Melodica (6M, 7M — suono jazzistico fluido).',
+    sections: [
+      {
+        heading: 'La Scala Minore Armonica (gradi: 1, 2, b3, 4, 5, b6, 7)',
+        body: 'Nasce alzando di un semitono il 7° grado della minore naturale per ottenere un’autentica sensibile che risolve sulla tonica e rendere maggiore l’accordo sul V grado (V7). Tra il 6° grado (b6) e il 7° grado (7) si crea un salto caratteristico di 3 semitoni (2ª aumentata).',
+        formula: 'Minore Armonica: T — S — T — T — S — 1T½ — S   (Semitoni: 0, 2, 3, 5, 7, 8, 11, 12)',
+        interactiveExample: {
+          label: 'Ascolta La Minore Armonica (A – B – C – D – E – F – G# – A)',
+          caption: 'Nota la distanza drammatica di 3 semitoni tra F (b6) e G# (7ª maggiore)',
+          audioPrompt: {
+            kind: 'scale',
+            midiNotes: [57, 59, 60, 62, 64, 65, 68, 69],
+            playbackStyle: 'melodic-up',
+            tempoBpm: 112,
+          },
+          highlightMidi: [57, 59, 60, 62, 64, 65, 68],
+        },
+      },
+      {
+        heading: 'La Scala Minore Melodica (gradi: 1, 2, b3, 4, 5, 6, 7)',
+        body: 'Innalzando anche il 6° grado si elimina la seconda aumentata: i primi cinque gradi restano minori (1–2–b3–4–5), mentre la parte alta diventa identica alla scala maggiore (5–6–7–8). Nella musica jazz e moderna si usa la stessa forma ascendente sia a salire sia a scendere.',
+        formula: 'Minore Melodica (Jazz): T — S — T — T — T — T — S   (Semitoni: 0, 2, 3, 5, 7, 9, 11, 12)',
+        keyPoints: [
+          'Minore Naturale (1, 2, b3, 4, 5, b6, b7): nessuna sensibile, V grado minore.',
+          'Minore Armonica (1, 2, b3, 4, 5, b6, 7): V7 dominante forte, accordo tonica m(maj7).',
+          'Minore Melodica (1, 2, b3, 4, 5, 6, 7): IV grado dominante (IV7), nessuna seconda aumentata.',
+        ],
+      },
+    ],
+    quickReference: {
+      headers: ['Scala Minore', 'Gradi caratteristici', 'Esempio in La (A)', 'Accordo sul V grado'],
+      rows: [
+        ['Naturale (Eolia)', '1 · 2 · b3 · 4 · 5 · b6 · b7', 'A B C D E F G', 'Em7 (v)'],
+        ['Armonica', '1 · 2 · b3 · 4 · 5 · b6 · 7', 'A B C D E F G#', 'E7(b9) (V7)'],
+        ['Melodica (asc.)', '1 · 2 · b3 · 4 · 5 · 6 · 7', 'A B C D E F# G#', 'E7 (V7)'],
+        ['Confronto su C (Do)', 'Arm: Ab, B · Mel: A, B', 'Cm(Arm): C D Eb F G Ab B', 'G7(b9) / G7'],
+      ],
+    },
+  },
+  {
+    id: 'modi-maggiori',
+    order: 10,
+    title: 'Modi della Scala Maggiore & Armonizzazione',
+    shortTitle: 'Modi Maggiori',
+    subtitle: 'I 7 modi diatonici (Ionico–Locrio), armonizzazione a 4 voci e relazione scala–accordo.',
+    estimatedMinutes: 12,
+    accentHue: 'indigo',
+    summary:
+      'Suonando le stesse note di una scala maggiore a partire da ciascuno dei 7 gradi si ottengono i 7 modi diatonici. Sovrapponendo terze sui gradi della scala nascono i 7 accordi armonizzati e la relativa scelta improvvisativa scala–accordo.',
+    earTrainingFocus: 'Riconoscere all’ascolto la nota caratteristica dei modi principali: Ionico, Dorico (6M), Frigio (b2), Lidio (#4), Misolidio (b7) e Locrio (b5).',
+    sections: [
+      {
+        heading: 'Armonizzazione della Scala Maggiore a quadriadi',
+        body: 'Costruendo un accordo di settima su ogni grado della scala di Do Maggiore (solo note bianche) otteniamo la sequenza universale valida in ogni tonalità maggiore: Imaj7 – IIm7 – IIIm7 – IVmaj7 – V7 – VIm7 – VIIm7b5.',
+        formula: 'I maj7 (Ionico) · II m7 (Dorico) · III m7 (Frigio) · IV maj7 (Lidio) · V 7 (Misolidio) · VI m7 (Eolio) · VII m7b5 (Locrio)',
+        interactiveExample: {
+          label: 'Ascolta il Modo Dorico su Re (D – E – F – G – A – B – C – D)',
+          caption: 'Stesse note di Do Maggiore ma con centro tonale D (Dm7): nota la 6ª maggiore B',
+          audioPrompt: {
+            kind: 'scale',
+            midiNotes: [62, 64, 65, 67, 69, 71, 72, 74],
+            playbackStyle: 'melodic-up',
+            tempoBpm: 118,
+          },
+          highlightMidi: [62, 64, 65, 67, 69, 71, 72],
+        },
+      },
+      {
+        heading: 'Relazione Scala–Accordo e nota caratteristica',
+        body: 'Ogni modo è definito rispetto alla scala maggiore o minore parallela dalla sua “nota caratteristica” (avoid/color note) che determina esattamente su quale accordo suona al meglio in improvvisazione e arrangiamento.',
+        keyPoints: [
+          'Modi di colore Maggiore: Ionico (naturale), Lidio (#4 → su IVmaj7), Misolidio (b7 → su V7).',
+          'Modi di colore Minore: Dorico (6M → su IIm7), Frigio (b2 → su IIIm7), Eolio (b6 → su VIm7).',
+          'Unico modo Semidiminuito: Locrio (b2, b5 → su VIIm7b5).',
+        ],
+      },
+    ],
+    quickReference: {
+      headers: ['Grado & Modo', 'Accordo su C', 'Nota caratteristica', 'Formula semitoni'],
+      rows: [
+        ['I · Ionico', 'Cmaj7', '4G / 7M (stabile)', '0–2–4–5–7–9–11'],
+        ['II · Dorico', 'Dm7 (D Dorico)', '6ª maggiore (13)', '0–2–3–5–7–9–10'],
+        ['III · Frigio', 'Em7 (E Frigio)', '2ª minore (b9)', '0–1–3–5–7–8–10'],
+        ['IV · Lidio', 'Fmaj7 (F Lidio)', '4ª eccedente (#11)', '0–2–4–6–7–9–11'],
+        ['V · Misolidio', 'G7 (G Misolidio)', '7ª minore (b7)', '0–2–4–5–7–9–10'],
+        ['VI · Eolio', 'Am7 (A Eolio)', '6ª minore (b6)', '0–2–3–5–7–8–10'],
+        ['VII · Locrio', 'Bm7b5 (B Locrio)', '5ª diminuita (b5)', '0–1–3–5–6–8–10'],
+      ],
+    },
+  },
+  {
+    id: 'modi-minori',
+    order: 11,
+    title: 'Modi delle Scale Minori & Armonizzazione',
+    shortTitle: 'Modi Minori',
+    subtitle: 'I modi della Minore Melodica e Armonica (Lidio Dominante, Alterata, Frigio Dominante, Locrio #2).',
+    estimatedMinutes: 12,
+    accentHue: 'plum',
+    summary:
+      'Armonizzando la scala Minore Melodica e la Minore Armonica nascono i modi essenziali del jazz moderno, del rock progressivo e del flamenco: Lidio Dominante, Superlocrio (Scala Alterata), Locrio #2 e Frigio Dominante.',
+    earTrainingFocus: 'Riconoscere il colore di Minore Melodico (m/maj7), Lidio Dominante (7#11), Scala Alterata (7alt) e Frigio Dominante (V7b9 spagnolo).',
+    sections: [
+      {
+        heading: 'Armonizzazione della Minore Melodica (Jazz Minor)',
+        body: 'In Do Minore Melodica (C–D–Eb–F–G–A–B), ogni grado genera un accordo e un modo modernissimo: I m(maj7) (Minore Melodico), II m7sus(b9) (Dorico b2), III maj7#5 (Lidio Aumentato), IV 7#11 (Lidio Dominante), V 7b13 (Misolidio b13), VI m7b5 (Locrio #2) e VII 7alt (Superlocrio / Scala Alterata).',
+        formula: 'Melodica: I m(maj7) · II m7(b9) · III maj7#5 · IV 7#11 · V 7b13 · VI m7b5(#2) · VII 7alt',
+        interactiveExample: {
+          label: 'Ascolta Lidio Dominante su C (C – D – E – F# – G – A – Bb – C)',
+          caption: 'IV modo di G Minore Melodico: combina #4 (F#) e b7 (Bb) su accordi C7#11',
+          audioPrompt: {
+            kind: 'scale',
+            midiNotes: [60, 62, 64, 66, 67, 69, 70, 72],
+            playbackStyle: 'melodic-up',
+            tempoBpm: 118,
+          },
+          highlightMidi: [60, 62, 64, 66, 67, 69, 70],
+        },
+      },
+      {
+        heading: 'Modi chiave della Minore Armonica e impiego armonico',
+        body: 'Dalla Minore Armonica nasce il celebre V grado Frigio Dominante (1–b2–3–4–5–b6–b7), usato su accordi V7(b9) che risolvono in minore (es. E7b9 → Am), oltre all’accordo di tonica I m(maj7) e alla quadriade simmetrica VII°7 sul settimo grado.',
+        keyPoints: [
+          'Lidio Dominante (IV Melodica): su accordi di dominante sostitutivi o IV7 (#11).',
+          'Superlocrio / Scala Alterata (VII Melodica): su V7alt con tensioni b9, #9, #11, b13.',
+          'Locrio #2 (VI Melodica): miglior scelta su accordi semidiminuiti IIm7b5 grazie alla 9ª naturale.',
+          'Frigio Dominante (V Armonica): V7(b9, b13) in cadenza verso accordo minore.',
+        ],
+      },
+    ],
+    quickReference: {
+      headers: ['Modo', 'Scala madre', 'Accordo associato', 'Note caratteristiche'],
+      rows: [
+        ['Minore Melodico (I)', 'Minore Melodica', 'Cm(maj7)', 'b3, 6M, 7M'],
+        ['Lidio Aumentato (III)', 'Minore Melodica', 'Ebmaj7#5', '#4, #5, 7M'],
+        ['Lidio Dominante (IV)', 'Minore Melodica', 'F7#11 / C7#11', '3M, #4 (#11), b7'],
+        ['Locrio #2 (VI)', 'Minore Melodica', 'Am7b5(9)', '2M (9), b3, b5, b7'],
+        ['Superlocrio / Alterata (VII)', 'Minore Melodica', 'B7alt / G7alt', 'b9, #9, #11, b13'],
+        ['Frigio Dominante (V)', 'Minore Armonica', 'E7(b9, b13)', 'b2, 3M, b6, b7'],
+      ],
+    },
+  },
+  {
+    id: 'progressioni-armoniche',
+    order: 12,
+    title: 'Progressioni Armoniche (Maggiore & Minore Naturale)',
+    shortTitle: 'Progressioni',
+    subtitle: 'Funzioni tonali (T, S, D), cadenze classiche e giri moderni I–V–VIm–IV, II–V–I, i–VI–VII–i.',
+    estimatedMinutes: 11,
+    accentHue: 'indigo',
+    summary:
+      'Le progressioni armoniche uniscono gli accordi di una tonalità secondo tre funzioni: Tonica (riposo: I, VI), Sottodominante (movimento: IV, II) e Dominante (tensione verso casa: V, VII). Qui consolidi l’analisi romana e l’orecchio armonico su intere sequenze di accordi.',
+    earTrainingFocus: 'Riconoscere a orecchio intere progressioni armoniche in Maggiore (I–IV–V–I, II–V–I, I–V–VIm–IV, I–VIm–IV–V) e in Minore Naturale (i–iv–v–i, i–VI–VII–i, i–VI–III–VII).',
+    sections: [
+      {
+        heading: 'Le tre funzioni armoniche e le cadenze in Maggiore',
+        body: 'In tonalità maggiore gli accordi I, IIIm e VIm svolgono funzione di Tonica (stabilità); IV e IIm preparano il moto (Sottodominante); V e VII° generano tensione risolutiva (Dominante). Combinandoli nascono cadenze come I–IV–V–I, II–V–I e i giri pop I–V–VIm–IV e I–VIm–IV–V.',
+        formula: 'Tonica (I · VIm)  →  Sottodominante (IV · IIm)  →  Dominante (V · VII°)  →  Tonica (I)',
+        interactiveExample: {
+          label: 'Ascolta la progressione I – V – VIm – IV in Do (C – G – Am – F)',
+          caption: 'Quattro accordi concatenati: ascolta l’alternanza tra stabilità, slancio e distensione',
+          audioPrompt: {
+            kind: 'chord',
+            midiNotes: [60, 64, 67],
+            chordSequence: [
+              [60, 64, 67],
+              [55, 59, 62],
+              [57, 60, 64],
+              [53, 57, 60],
+            ],
+            playbackStyle: 'harmonic',
+            tempoBpm: 72,
+          },
+          highlightMidi: [60, 64, 67],
+        },
+      },
+      {
+        heading: 'Giri tipici nella Scala Minore Naturale (i – iv – v · i – VI – VII)',
+        body: 'Nella scala minore naturale tutti gli accordi derivano dal modo Eolio senza alterare il VII grado: abbiamo quindi tonica i (Am), sottodominante iv (Dm), dominante naturale minore v (Em), oltre ai potentissimi gradi maggiori bIII (C), bVI (F) e bVII (G) tipici di pop, rock e colonne sonore.',
+        keyPoints: [
+          'i – iv – v – i (Am – Dm – Em – Am): cadenza naturale interamente con accordi minori.',
+          'i – VI – VII – i (Am – F – G – Am): cadenza eolica energica verso la tonica minore.',
+          'i – VI – III – VII (Am – F – C – G): uno dei giri minori più usati nella musica moderna.',
+          'i – VII – VI – v (Am – G – F – Em): basso discendente diatonico (cadenza andalusa).',
+        ],
+      },
+    ],
+    quickReference: {
+      headers: ['Progressione', 'Tonalità', 'Esempio (C / Am)', 'Funzione / Carattere'],
+      rows: [
+        ['I – IV – V – I', 'Maggiore', 'C – F – G – C', 'Cadenza completa T → S → D → T'],
+        ['IIm – V – I', 'Maggiore', 'Dm – G – C', 'Cadenza jazz / pop risolutiva'],
+        ['I – V – VIm – IV', 'Maggiore', 'C – G – Am – F', 'Giro pop a 4 accordi'],
+        ['i – iv – v – i', 'Minore Naturale', 'Am – Dm – Em – Am', 'Giro minore naturale di base'],
+        ['i – VI – VII – i', 'Minore Naturale', 'Am – F – G – Am', 'Cadenza eolica / rock epica'],
+        ['i – VI – III – VII', 'Minore Naturale', 'Am – F – C – G', 'Progressione minore moderna'],
       ],
     },
   },

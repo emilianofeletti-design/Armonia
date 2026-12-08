@@ -6,7 +6,11 @@ export type TopicId =
   | 'intervalli'
   | 'triadi'
   | 'rivolti-triadi'
-  | 'accordi-settima';
+  | 'accordi-settima'
+  | 'scale-minori-arm-mel'
+  | 'modi-maggiori'
+  | 'modi-minori'
+  | 'progressioni-armoniche';
 
 export type SkillLevel = 'beginner' | 'intermediate' | 'advanced';
 export type PracticeMode = 'quiz' | 'ear';
@@ -26,6 +30,7 @@ export interface NoteInfo {
 export interface AudioPrompt {
   kind: 'note' | 'interval' | 'scale' | 'chord';
   midiNotes: number[];
+  chordSequence?: number[][];
   playbackStyle: 'melodic-up' | 'melodic-down' | 'harmonic' | 'arpeggio';
   tempoBpm?: number;
   referenceMidi?: number;
