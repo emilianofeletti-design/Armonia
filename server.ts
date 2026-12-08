@@ -21,12 +21,15 @@ interface FirebaseAppletConfig {
 function loadFirebaseConfig(): FirebaseAppletConfig | null {
   try {
     const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
-    if (!fs.existsSync(configPath)) return null;
-    const parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as FirebaseAppletConfig;
-    return parsed;
+    if (fs.existsSync(configPath)) {
+      return JSON.parse(fs.readFileSync(configPath, 'utf-8')) as FirebaseAppletConfig;
+    }
   } catch {
-    return null;
+    // Fallback to environment variables below
   }
+  const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+  const firestoreDatabaseId = process.env.FIRESTORE_DATABASE_ID?.trim() || '(default)';
+  return projectId ? { projectId, firestoreDatabaseId } : null;
 }
 
 const firebaseConfig = loadFirebaseConfig();
