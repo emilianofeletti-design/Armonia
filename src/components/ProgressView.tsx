@@ -216,7 +216,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           <div className="w-full overflow-x-auto">
             <svg
               viewBox="0 0 600 180"
-              className="w-full min-w-[340px] h-44"
+              className="w-full h-40 sm:h-44"
               role="img"
               aria-label="Grafico accuratezza sessioni"
             >

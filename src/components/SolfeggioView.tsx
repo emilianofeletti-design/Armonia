@@ -5,7 +5,9 @@ import {
   CheckCircle2,
   Hand,
   Lock,
+  Maximize2,
   Mic,
+  Minimize2,
   Music,
   Piano,
   Play,
@@ -53,6 +55,7 @@ import {
   type SolfeggioStoreState,
 } from '../lib/solfeggioStorage';
 import type { LocalStoreSnapshot } from '../lib/storage';
+import { acquireExerciseBusyLock } from '../lib/pwaUpdater';
 import { AlphaTabScore } from './AlphaTabScore';
 import { MiniPianoKeyboard } from './MiniPianoKeyboard';
 
@@ -135,6 +138,9 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   // MIDI state
   const [midiDevices, setMidiDevices] = useState<string[]>([]);
   const [midiError, setMidiError] = useState<string>('');
+
+  // Focused Leggio (full-viewport / landscape stand) state
+  const [standMode, setStandMode] = useState<boolean>(false);
 
   // Runtime mutable refs for zero-latency event capture
   const capturedEventsRef = useRef<CapturedPerformanceEvent[]>([]);
@@ -245,8 +251,73 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       stopPreview();
       stopCalibration();
       midiHandleRef.current?.disconnect();
+      try {
+        (screen.orientation as { unlock?: () => void } | undefined)?.unlock?.();
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.();
+        }
+      } catch {
+        // Ignore browser restrictions
+      }
     };
   }, [stopActiveRun, stopPreview, stopCalibration]);
+
+  // Prevent PWA auto-reload while an exercise run is in progress
+  useEffect(() => {
+    if (phase !== 'intro' && phase !== 'count-in' && phase !== 'performing') return;
+    return acquireExerciseBusyLock();
+  }, [phase]);
+
+  // Exit Leggio mode cleanly on Escape
+  useEffect(() => {
+    if (!standMode) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setStandMode(false);
+        try {
+          (screen.orientation as { unlock?: () => void } | undefined)?.unlock?.();
+          if (document.fullscreenElement) void document.exitFullscreen?.();
+        } catch {
+          // Ignore
+        }
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [standMode]);
+
+  const toggleStandMode = useCallback(async () => {
+    const next = !standMode;
+    setStandMode(next);
+    if (next) {
+      try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        }
+      } catch {
+        // Fullscreen unsupported on iOS Safari; CSS focused stand overlay still activates cleanly
+      }
+      try {
+        const orientationApi = screen.orientation as { lock?: (mode: string) => Promise<void> } | undefined;
+        await orientationApi?.lock?.('landscape');
+      } catch {
+        // WebKit/desktop browsers throw NotSupportedError for orientation.lock()
+      }
+    } else {
+      try {
+        (screen.orientation as { unlock?: () => void } | undefined)?.unlock?.();
+      } catch {
+        // Ignore
+      }
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen?.();
+        }
+      } catch {
+        // Ignore
+      }
+    }
+  }, [standMode]);
 
   // Persist preference changes cleanly
   const updatePrefsInStore = useCallback(
@@ -772,9 +843,9 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   const accentHex = courseType === 'melodic' ? '#9E4F7E' : '#5562C8';
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Header & Course Path Selector */}
-      <section className="rounded-3xl border border-[#DCE0F2] bg-white p-5 sm:p-7">
+      <section className="rounded-3xl border border-[#DCE0F2] bg-white p-4 sm:p-7 min-w-0">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#555C78]">
@@ -800,7 +871,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
           <div
             role="tablist"
             aria-label="Percorso di Solfeggio"
-            className="inline-grid grid-cols-2 p-1 rounded-2xl bg-[#F3F5FC] border border-[#DCE0F2] shrink-0"
+            className="w-full sm:w-auto grid sm:inline-grid grid-cols-2 p-1 rounded-2xl bg-[#F3F5FC] border border-[#DCE0F2] shrink-0"
           >
             <button
               type="button"
@@ -890,9 +961,19 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       </section>
 
       {/* Main Live Stage: Score + Compact Single-Row Controls + Telemetry */}
-      <section className="rounded-3xl border border-[#DCE0F2] bg-white p-5 sm:p-7 space-y-5">
+      <section
+        className={
+          standMode
+            ? 'fixed inset-0 z-50 bg-[#F8F9FD] p-3 sm:p-5 overflow-y-auto flex flex-col gap-3'
+            : 'rounded-3xl border border-[#DCE0F2] bg-white p-4 sm:p-7 space-y-5 min-w-0'
+        }
+      >
         {/* Compact Control Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E8EBF5]">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E8EBF5] ${
+            standMode ? 'bg-white rounded-2xl border p-2.5 sm:px-4' : 'pb-4'
+          }`}
+        >
           {/* Input Mode Switcher */}
           <div className="flex flex-wrap items-center gap-1.5">
             {INPUT_OPTIONS.map((opt) => {
@@ -917,8 +998,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             })}
           </div>
 
-          {/* Tempo, Metronome, Guide, Octave & Calibration */}
-          <div className="flex flex-wrap items-center gap-3">
+          {/* Tempo, Metronome, Guide, Leggio & Calibration */}
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <div className="flex items-center gap-2 rounded-xl border border-[#DCE0F2] bg-[#FAFBFD] px-3 py-1.5 min-h-[44px]">
               <button
                 type="button"
@@ -983,8 +1064,28 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               <SlidersHorizontal className="w-3.5 h-3.5" />
               {inputMode === 'mic' ? 'Calibra Mic' : 'Sincronizza Audio'}
             </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleStandMode()}
+              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                standMode
+                  ? 'border-[#171A2B] bg-[#171A2B] text-white'
+                  : 'border-[#DCE0F2] bg-white text-[#4A506B] hover:border-[#9CA4CB]'
+              }`}
+              title="Vista Leggio a schermo intero (consigliata in orizzontale su smartphone)"
+            >
+              {standMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span>{standMode ? 'Esci da Leggio' : 'Leggio'}</span>
+            </button>
           </div>
         </div>
+
+        {standMode && (
+          <p className="md:hidden portrait:block hidden text-[11px] text-[#555C78] px-1">
+            Suggerimento: ruota il telefono in orizzontale per leggere fino a 4 battute per riga senza scorrere.
+          </p>
+        )}
 
         {/* Melodic Ear Centering & Progressive Measure Anchors Controls */}
         {courseType === 'melodic' && (
@@ -1260,6 +1361,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
           isPerforming={phase === 'performing'}
           progressMs={progressMs}
           beatResults={evaluation?.beatResults ?? null}
+          focusedStandMode={standMode}
         />
 
         {/* Action Transport Bar */}
@@ -1333,9 +1435,9 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
           {/* Live Mic Telemetry Readout */}
           {inputMode === 'mic' && (
-            <div className="flex items-center gap-3 rounded-xl border border-[#DCE0F2] bg-[#FAFBFD] px-3.5 py-2 min-h-[48px]">
-              <Activity className="w-4 h-4 text-[#5562C8]" />
-              <div className="w-24 h-2 rounded-full bg-[#E6E9F6] overflow-hidden">
+            <div className="w-full sm:w-auto flex items-center gap-3 rounded-xl border border-[#DCE0F2] bg-[#FAFBFD] px-3.5 py-2 min-h-[48px] min-w-0">
+              <Activity className="w-4 h-4 text-[#5562C8] shrink-0" />
+              <div className="w-20 sm:w-24 h-2 rounded-full bg-[#E6E9F6] overflow-hidden shrink-0">
                 <div
                   className="h-full transition-all duration-75"
                   style={{
@@ -1344,7 +1446,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                   }}
                 />
               </div>
-              <span className="font-mono tabular-nums text-xs text-[#171A2B] min-w-[110px]">
+              <span className="font-mono tabular-nums text-xs text-[#171A2B] truncate">
                 {courseType === 'melodic' && telemetry.pitch
                   ? `${telemetry.pitch.noteLabel} · ${telemetry.pitch.frequencyHz} Hz (${telemetry.pitch.centsOff >= 0 ? `+${telemetry.pitch.centsOff}` : telemetry.pitch.centsOff}c)`
                   : `Livello ${telemetry.dbFs} dB`}

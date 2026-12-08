@@ -60,35 +60,32 @@ export const MusicalStaffSvg: React.FC<MusicalStaffSvgProps> = ({
   showNoteLabels = false,
   preferFlats = false,
 }) => {
-  // Treble staff 5 lines: E4 (step 0) at y=96, G4 (2) y=84, B4 (4) y=72, D5 (6) y=60, F5 (8) y=48
-  const lineYs = [48, 60, 72, 84, 96];
+  // Treble staff 5 lines: E4 (step 0) at y=104, G4 (2) y=92, B4 (4) y=80, D5 (6) y=68, F5 (8) y=56
+  const lineYs = [56, 68, 80, 92, 104];
   const stepHeight = 6; // 6px per diatonic half-space
-  const baseY = 96; // E4
+  const baseY = 104; // E4
 
   return (
-    <div className="w-full rounded-xl border border-[#E5E8F4] bg-white px-4 py-3 flex items-center justify-center">
+    <div className="w-full rounded-xl border border-[#E5E8F4] bg-white px-3 sm:px-4 py-3 flex items-center justify-center overflow-hidden">
       <svg
-        viewBox="0 0 320 132"
+        viewBox="0 0 320 148"
         className="w-full max-w-[340px] h-auto"
         role="img"
         aria-label="Pentagramma musicale in chiave di violino"
       >
         {/* Five staff lines */}
         {lineYs.map((y) => (
-          <line key={y} x1="20" y1={y} x2="300" y2={y} stroke="#B8C0DC" strokeWidth="1.2" />
+          <line key={y} x1="18" y1={y} x2="302" y2={y} stroke="#B8C0DC" strokeWidth="1.2" />
         ))}
 
-        {/* Clean editorial Treble Clef glyph */}
-        <text
-          x="28"
-          y="93"
-          fontSize="58"
-          fill="#5562C8"
-          fontFamily="Georgia, serif"
-          aria-hidden="true"
-        >
-          𝄞
-        </text>
+        {/* Self-contained vector Treble Clef centered on G4 line (y=92) — consistent on iOS, Android, Desktop */}
+        <g transform="translate(26, 36)" fill="none" stroke="#5562C8" strokeLinecap="round" strokeLinejoin="round">
+          <path
+            d="M21 63 C14 63 10 58 10 52 C10 43 18 37 26 39 C33 41 36 48 34 55 C32 62 24 66 17 65 C8 63 3 54 6 44 C10 31 27 23 27 10 C27 3 23 -1 19 2 C15 6 15 16 17 29 L23 73 C24 80 19 85 13 84 C9 83 7 79 9 76 C11 73 15 74 16 77"
+            strokeWidth="2.8"
+          />
+          <circle cx="12.5" cy="77.5" r="2.6" fill="#5562C8" stroke="none" />
+        </g>
 
         {/* Rendered notes */}
         {midiNotes.map((midi, idx) => {
@@ -96,8 +93,8 @@ export const MusicalStaffSvg: React.FC<MusicalStaffSvgProps> = ({
           const cy = baseY - stepFromE4 * stepHeight;
           const cx =
             midiNotes.length === 1
-              ? 172
-              : 112 + idx * Math.min(44, 165 / Math.max(1, midiNotes.length - 1));
+              ? 176
+              : 108 + idx * Math.min(40, 174 / Math.max(1, midiNotes.length - 1));
 
           // Ledger lines below E4 (step <= -2, e.g. C4) or above F5 (step >= 10, e.g. A5)
           const ledgerSteps: number[] = [];
@@ -117,9 +114,9 @@ export const MusicalStaffSvg: React.FC<MusicalStaffSvgProps> = ({
                 return (
                   <line
                     key={ls}
-                    x1={cx - 14}
+                    x1={cx - 13}
                     y1={ly}
-                    x2={cx + 14}
+                    x2={cx + 13}
                     y2={ly}
                     stroke="#7D86AB"
                     strokeWidth="1.4"
@@ -129,9 +126,9 @@ export const MusicalStaffSvg: React.FC<MusicalStaffSvgProps> = ({
 
               {accidental && (
                 <text
-                  x={cx - 19}
+                  x={cx - 18}
                   y={cy + 5}
-                  fontSize="16"
+                  fontSize="15"
                   fontWeight="600"
                   fill="#9E4F7E"
                   fontFamily="var(--font-mono)"
@@ -145,7 +142,7 @@ export const MusicalStaffSvg: React.FC<MusicalStaffSvgProps> = ({
                 x1={stemUp ? cx + 6.8 : cx - 6.8}
                 y1={cy}
                 x2={stemUp ? cx + 6.8 : cx - 6.8}
-                y2={stemUp ? cy - 34 : cy + 34}
+                y2={stemUp ? cy - 32 : cy + 32}
                 stroke="#171A2B"
                 strokeWidth="1.6"
               />
@@ -163,7 +160,7 @@ export const MusicalStaffSvg: React.FC<MusicalStaffSvgProps> = ({
               {showNoteLabels && (
                 <text
                   x={cx}
-                  y="122"
+                  y="138"
                   textAnchor="middle"
                   fontSize="11"
                   fontWeight="600"

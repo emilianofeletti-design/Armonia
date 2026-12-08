@@ -18,7 +18,7 @@ import { startDailyReminderWatcher } from './lib/notifications';
 import { flushPendingFeedback } from './lib/feedbackStorage';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
+import { OfflineIndicator, PWAInstallButton, PWAUpdateBanner } from './components/PWAControls';
 import { DashboardView } from './components/DashboardView';
 import { LessonsView } from './components/LessonsView';
 import { PracticeView } from './components/PracticeView';
@@ -224,20 +224,20 @@ function ArmoniaApp() {
 
   return (
     <div
-      className="min-h-screen text-[#171A2B] flex flex-col"
+      className="min-h-screen overflow-x-clip text-[#171A2B] flex flex-col"
       style={{
         background:
           'linear-gradient(180deg, #FDF8F8 0%, #F7F7FC 28%, #F8F9FD 100%)',
       }}
     >
-      {/* Desktop 3-Zone Top Bar (Compact 56px mobile header keeping total sticky height <= 15%) */}
-      <header className="sticky top-0 z-30 h-14 md:h-16 bg-white/90 backdrop-blur-md border-b border-[#E5E8F4]">
-        <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3 md:gap-8">
+      {/* Desktop 3-Zone Top Bar (Compact 56px mobile header; scrolls away in short mobile landscape to maximize score height) */}
+      <header className="sticky top-0 z-30 h-14 md:h-16 mobile-landscape:static mobile-landscape:h-11 bg-white/90 backdrop-blur-md border-b border-[#E5E8F4]">
+        <div className="max-w-6xl mx-auto h-full px-3.5 sm:px-6 flex items-center justify-between gap-2 md:gap-8">
           {/* Zone 1: Clean single-line brand wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}
-            className="font-display text-xl font-semibold tracking-tight text-[#171A2B] whitespace-nowrap shrink-0 hover:text-[#5562C8] transition-colors"
+            className="font-display text-[17px] sm:text-xl font-semibold tracking-tight text-[#171A2B] whitespace-nowrap shrink-0 hover:text-[#5562C8] transition-colors"
           >
             Accordo &amp; Metro
           </button>
@@ -267,7 +267,7 @@ function ArmoniaApp() {
           </nav>
 
           {/* Zone 3: Piano di Studio / Impostazioni + Single Primary Account CTA */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <PWAInstallButton compact />
             <button
               type="button"
@@ -286,7 +286,7 @@ function ArmoniaApp() {
             <button
               type="button"
               onClick={() => (firebaseUser ? setActiveTab('settings') : void handleSignIn())}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#171A2B] text-white text-xs font-semibold hover:bg-[#272C45] transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[44px] px-3 sm:px-4 py-2 rounded-xl bg-[#171A2B] text-white text-xs font-semibold hover:bg-[#272C45] transition-colors whitespace-nowrap shrink-0"
             >
               {firebaseUser ? store.profile.displayName.split(' ')[0] : 'Accedi'}
             </button>
@@ -310,7 +310,7 @@ function ArmoniaApp() {
       )}
 
       {/* Main Content Container */}
-      <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 py-5 sm:py-8 pb-28 md:pb-12">
+      <main className="flex-1 min-w-0 max-w-6xl mx-auto w-full px-3.5 sm:px-6 py-4 sm:py-8 pb-28 md:pb-12 mobile-landscape:py-2.5 mobile-landscape:pb-16">
         {activeTab === 'dashboard' && (
           <DashboardView
             profile={store.profile}
@@ -430,7 +430,7 @@ function ArmoniaApp() {
         aria-label="Navigazione mobile"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5E8F4] pb-safe"
       >
-        <div className="grid grid-cols-5 h-16 items-center">
+        <div className="grid grid-cols-5 h-16 mobile-landscape:h-11 items-center">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -442,11 +442,11 @@ function ArmoniaApp() {
                   setActiveTab(item.id);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-1 transition-colors ${
+                className={`min-h-[44px] mobile-landscape:min-h-[40px] flex flex-col mobile-landscape:flex-row items-center justify-center gap-1 mobile-landscape:gap-1.5 transition-colors ${
                   active ? 'text-[#5562C8]' : 'text-[#6A7291]'
                 }`}
               >
-                <Icon className="w-5 h-5" />
+                <Icon className="w-5 h-5 mobile-landscape:w-4 mobile-landscape:h-4" />
                 <span className="text-[10px] font-medium tracking-tight leading-none">
                   {item.label}
                 </span>
@@ -456,6 +456,7 @@ function ArmoniaApp() {
         </div>
       </nav>
 
+      <PWAUpdateBanner />
       <OfflineIndicator pendingSyncCount={store.pendingSyncCount} />
     </div>
   );

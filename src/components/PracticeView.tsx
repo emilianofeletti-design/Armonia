@@ -43,6 +43,7 @@ import type {
   UserProfile,
 } from '../shared/types';
 import { audioEngine } from '../engine/audioEngine';
+import { acquireExerciseBusyLock } from '../lib/pwaUpdater';
 import { MiniPianoKeyboard } from './MiniPianoKeyboard';
 import { MusicalStaffSvg } from './MusicalStaffSvg';
 
@@ -151,6 +152,11 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       audioEngine.stopAll();
     };
   }, [clearAudioTimers]);
+
+  useEffect(() => {
+    if (phase !== 'active') return;
+    return acquireExerciseBusyLock();
+  }, [phase]);
 
   const handleSelectTimbre = useCallback((next: InstrumentTimbre, previewNote = true) => {
     audioEngine.setTimbre(next);

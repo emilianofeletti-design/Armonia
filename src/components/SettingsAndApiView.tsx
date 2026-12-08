@@ -9,6 +9,11 @@ import {
   sendPracticeReminderNotification,
   type NotificationPermissionState,
 } from '../lib/notifications';
+import {
+  applyAppUpdateNow,
+  checkForAppUpdateNow,
+  usePWAUpdateStatus,
+} from '../lib/pwaUpdater';
 import { PWAInstallButton } from './PWAControls';
 import { FeedbackBox } from './FeedbackBox';
 
@@ -104,6 +109,7 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
   const [apiPreview, setApiPreview] = useState<string>('');
   const [testingApi, setTestingApi] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const pwaUpdate = usePWAUpdateStatus();
   const savedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -491,11 +497,44 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
               </div>
             )}
 
-            <div className="pt-4 border-t border-[#EEF0FA] flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-[#555C78]">
-                App installabile con cache offline Workbox
-              </span>
-              <PWAInstallButton />
+            <div className="pt-4 border-t border-[#EEF0FA] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <span className="block text-xs font-medium text-[#171A2B]">
+                    App installabile con aggiornamento automatico cache
+                  </span>
+                  <span className="block font-mono tabular-nums text-[11px] text-[#6A7291]">
+                    Build: {pwaUpdate.buildId}
+                    {pwaUpdate.lastCheckedAt ? ` · Verifica ${pwaUpdate.lastCheckedAt}` : ''}
+                  </span>
+                </div>
+                <PWAInstallButton />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pwaUpdate.checking}
+                  onClick={() => void checkForAppUpdateNow(true)}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl border border-[#DCE0F2] text-xs font-semibold text-[#171A2B] hover:bg-[#F4F6FC] disabled:opacity-50 transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 text-[#5562C8] ${pwaUpdate.checking ? 'animate-spin' : ''}`} />
+                  <span>{pwaUpdate.checking ? 'Controllo in corso…' : 'Verifica aggiornamenti'}</span>
+                </button>
+                {pwaUpdate.updateReady && (
+                  <button
+                    type="button"
+                    onClick={applyAppUpdateNow}
+                    className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-xl bg-[#0F7B55] text-white text-xs font-semibold hover:bg-[#0B5E41] transition-colors"
+                  >
+                    <span>Applica nuova versione</span>
+                  </button>
+                )}
+              </div>
+
+              {pwaUpdate.statusMessage && (
+                <p className="text-xs text-[#555C78]">{pwaUpdate.statusMessage}</p>
+              )}
             </div>
           </section>
 

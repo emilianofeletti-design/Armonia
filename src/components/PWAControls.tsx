@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Share, WifiOff, X } from 'lucide-react';
+import { RefreshCw, Download, Share, WifiOff, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { applyAppUpdateNow, usePWAUpdateStatus } from '../lib/pwaUpdater';
 
 interface PWAInstallButtonProps {
   compact?: boolean;
@@ -31,12 +32,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       <button
         type="button"
         onClick={() => void install()}
-        className={`inline-flex items-center justify-center gap-2 rounded-xl bg-[#5562C8] text-white font-medium hover:bg-[#4652B4] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 ${
-          compact ? 'min-h-[44px] px-3.5 py-2 text-xs' : 'min-h-[44px] px-4 py-2.5 text-sm'
+        aria-label="Installa app offline"
+        className={`inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5562C8] text-white font-medium hover:bg-[#4652B4] active:scale-[0.98] transition-all whitespace-nowrap shrink-0 ${
+          compact ? 'min-h-[44px] px-2.5 sm:px-3.5 py-2 text-xs' : 'min-h-[44px] px-4 py-2.5 text-sm'
         }`}
       >
         <Download className="w-4 h-4 shrink-0" />
-        <span>Installa PWA</span>
+        <span className={compact ? 'hidden sm:inline' : ''}>Installa PWA</span>
+        {compact && <span className="sm:hidden text-[11px]">App</span>}
       </button>
     );
   } else if (isIOS) {
@@ -44,12 +47,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       <button
         type="button"
         onClick={() => setShowGuide(true)}
-        className={`inline-flex items-center justify-center gap-2 rounded-xl border border-[#D8DDF0] bg-white text-[#171A2B] font-medium hover:bg-[#F1F3FB] transition-colors whitespace-nowrap shrink-0 ${
-          compact ? 'min-h-[44px] px-3.5 py-2 text-xs' : 'min-h-[44px] px-4 py-2.5 text-sm'
+        aria-label="Installa su iOS"
+        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D8DDF0] bg-white text-[#171A2B] font-medium hover:bg-[#F1F3FB] transition-colors whitespace-nowrap shrink-0 ${
+          compact ? 'min-h-[44px] px-2.5 sm:px-3.5 py-2 text-xs' : 'min-h-[44px] px-4 py-2.5 text-sm'
         }`}
       >
         <Share className="w-4 h-4 text-[#5562C8] shrink-0" />
-        <span>Installa su iOS</span>
+        <span className={compact ? 'hidden sm:inline' : ''}>Installa su iOS</span>
+        {compact && <span className="sm:hidden text-[11px]">App</span>}
       </button>
     );
   } else if (!compact) {
@@ -151,6 +156,29 @@ export const OfflineIndicator: React.FC<{ pendingSyncCount?: number }> = ({ pend
         Modalità offline attiva — lezioni, quiz ed ear training disponibili.
         {pendingSyncCount > 0 ? ` ${pendingSyncCount} sessioni in coda di sincronizzazione.` : ''}
       </span>
+    </div>
+  );
+};
+
+export const PWAUpdateBanner: React.FC = () => {
+  const { updateReady } = usePWAUpdateStatus();
+
+  if (!updateReady) return null;
+
+  return (
+    <div
+      role="status"
+      className="fixed bottom-20 md:bottom-5 left-4 right-4 md:left-auto md:right-6 z-40 flex items-center justify-between gap-3 rounded-xl bg-[#5562C8] px-4 py-2.5 text-xs font-medium text-white shadow-lg max-w-md"
+    >
+      <span>Nuova versione disponibile da GitHub</span>
+      <button
+        type="button"
+        onClick={applyAppUpdateNow}
+        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-white text-[#5562C8] font-semibold hover:bg-[#F1F3FB] transition-colors whitespace-nowrap shrink-0"
+      >
+        <RefreshCw className="w-3.5 h-3.5" />
+        <span>Aggiorna ora</span>
+      </button>
     </div>
   );
 };

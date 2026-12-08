@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant mobile-landscape (@media (orientation: landscape) and (max-height: 540px));
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;

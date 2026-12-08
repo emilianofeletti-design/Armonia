@@ -20,6 +20,44 @@ interface AlphaTabScoreProps {
   isPerforming: boolean;
   progressMs: number;
   beatResults?: EvaluatedBeatResult[] | null;
+  focusedStandMode?: boolean;
+}
+
+function applyResponsiveDisplaySettings(
+  settings: alphaTab.Settings,
+  containerWidth: number,
+  exercise: SolfeggioExercise,
+  focusedStandMode: boolean,
+): void {
+  const w = containerWidth > 0 ? containerWidth : 340;
+  const avgEventsPerBar = exercise.events.length / Math.max(1, exercise.barsCount);
+  const isDense = avgEventsPerBar > 5.5 || exercise.timeSignature.numerator === 6;
+
+  settings.display.layoutMode = alphaTab.LayoutMode.Page;
+
+  if (w < 400) {
+    // Portrait phone: 1 bar per row for dense/6-8 rhythms, 2 compact bars for standard 4/4
+    settings.display.barsPerRow = isDense || w < 335 ? 1 : 2;
+    settings.display.scale = isDense || w < 335 ? 0.86 : 0.78;
+    settings.display.stretchForce = 0.78;
+    settings.display.padding = [8, 6, 12, 6];
+  } else if (w < 560) {
+    settings.display.barsPerRow = 2;
+    settings.display.scale = 0.88;
+    settings.display.stretchForce = 0.84;
+    settings.display.padding = [10, 8, 12, 8];
+  } else if (w < 820) {
+    // Mobile landscape & small tablet: fit up to 4 bars per row cleanly
+    settings.display.barsPerRow = Math.min(4, Math.max(2, exercise.barsCount));
+    settings.display.scale = focusedStandMode ? 0.86 : 0.9;
+    settings.display.stretchForce = 0.86;
+    settings.display.padding = focusedStandMode ? [8, 10, 10, 10] : [12, 10, 14, 10];
+  } else {
+    settings.display.barsPerRow = Math.min(4, Math.max(2, exercise.barsCount));
+    settings.display.scale = 1.0;
+    settings.display.stretchForce = 0.9;
+    settings.display.padding = [14, 14, 18, 14];
+  }
 }
 
 export const AlphaTabScore: React.FC<AlphaTabScoreProps> = ({
@@ -29,17 +67,23 @@ export const AlphaTabScore: React.FC<AlphaTabScoreProps> = ({
   isPerforming,
   progressMs,
   beatResults = null,
+  focusedStandMode = false,
 }) => {
+  const scrollWrapRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<alphaTab.AlphaTabApi | null>(null);
   const [beatBoxes, setBeatBoxes] = useState<BeatLayoutBox[]>([]);
   const [renderError, setRenderError] = useState<string>('');
   const [isRendered, setIsRendered] = useState<boolean>(false);
+  const [needsHorizontalScroll, setNeedsHorizontalScroll] = useState<boolean>(false);
 
   const exerciseRef = useRef(exercise);
   exerciseRef.current = exercise;
   const busyRef = useRef(false);
   busyRef.current = isCountingIn || isPerforming;
+  const focusedRef = useRef(focusedStandMode);
+  focusedRef.current = focusedStandMode;
+  const lastScrolledRowYRef = useRef<number | null>(null);
 
   useEffect(() => {
     const hostEl = hostRef.current;
@@ -48,6 +92,8 @@ export const AlphaTabScore: React.FC<AlphaTabScoreProps> = ({
     setRenderError('');
     setIsRendered(false);
     setBeatBoxes([]);
+    setNeedsHorizontalScroll(false);
+    lastScrolledRowYRef.current = null;
 
     const settings = new alphaTab.Settings();
     settings.core.engine = 'svg';
@@ -56,11 +102,7 @@ export const AlphaTabScore: React.FC<AlphaTabScoreProps> = ({
     settings.core.fontDirectory = `${import.meta.env.BASE_URL}font/`;
     settings.core.includeNoteBounds = false;
 
-    settings.display.layoutMode = alphaTab.LayoutMode.Page;
-    settings.display.barsPerRow = Math.min(4, Math.max(2, exerciseRef.current.barsCount));
-    settings.display.scale = 1.02;
-    settings.display.stretchForce = 0.9;
-    settings.display.padding = [14, 16, 18, 16];
+    applyResponsiveDisplaySettings(settings, hostEl.clientWidth, exerciseRef.current, focusedRef.current);
 
     settings.notation.elements.set(alphaTab.NotationElement.ScoreTitle, false);
     settings.notation.elements.set(alphaTab.NotationElement.ScoreSubTitle, false);
@@ -105,6 +147,11 @@ export const AlphaTabScore: React.FC<AlphaTabScoreProps> = ({
         });
       }
 
+      // Only allow horizontal scroll if alphaTab truly exceeded container width beyond subpixel rounding
+      const surface = hostEl.querySelector('.at-surface') as HTMLElement | null;
+      const surfaceWidth = surface ? surface.offsetWidth : hostEl.scrollWidth;
+      setNeedsHorizontalScroll(surfaceWidth > hostEl.clientWidth + 8);
+
       setBeatBoxes(boxes);
       setIsRendered(true);
     };
@@ -124,27 +171,42 @@ export const AlphaTabScore: React.FC<AlphaTabScoreProps> = ({
     }
 
     let lastWidth = hostEl.clientWidth;
+    let resizeTimer: number | null = null;
     const ro =
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver((entries) => {
             if (busyRef.current) return;
-            const nextW = entries[0]?.contentRect.width ?? hostEl.clientWidth;
-            if (Math.abs(nextW - lastWidth) > 28) {
+            const nextW = Math.round(entries[0]?.contentRect.width ?? hostEl.clientWidth);
+            // Ignore vertical-only viewport shifts (e.g. mobile Safari URL bar collapse while scrolling)
+            if (nextW > 0 && Math.abs(nextW - lastWidth) > 18) {
               lastWidth = nextW;
-              api.render();
+              if (resizeTimer !== null) window.clearTimeout(resizeTimer);
+              resizeTimer = window.setTimeout(() => {
+                resizeTimer = null;
+                if (busyRef.current || apiRef.current !== api) return;
+                applyResponsiveDisplaySettings(
+                  api.settings,
+                  nextW,
+                  exerciseRef.current,
+                  focusedRef.current,
+                );
+                api.updateSettings();
+                api.render();
+              }, 90);
             }
           })
         : null;
     ro?.observe(hostEl);
 
     return () => {
+      if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       ro?.disconnect();
       offPostRender();
       offError();
       apiRef.current = null;
       api.destroy();
     };
-  }, [exercise.alphaTex, exercise.barsCount]);
+  }, [exercise.alphaTex, exercise.barsCount, focusedStandMode]);
 
   // Compute live cursor coordinates smoothly interpolated between current beat & next beat in same bar row
   const liveCursor = useMemo(() => {
@@ -194,6 +256,22 @@ export const AlphaTabScore: React.FC<AlphaTabScoreProps> = ({
     };
   }, [isCountingIn, isPerforming, beatBoxes, progressMs, exercise.totalDurationMs]);
 
+  // In focused Leggio mode, smoothly keep the active staff row centered inside the score scrollport
+  useEffect(() => {
+    if (!focusedStandMode || !isPerforming || !liveCursor) return;
+    const wrap = scrollWrapRef.current;
+    if (!wrap) return;
+    const rowY = Math.round(liveCursor.y);
+    if (lastScrolledRowYRef.current !== null && Math.abs(lastScrolledRowYRef.current - rowY) < 18) {
+      return;
+    }
+    lastScrolledRowYRef.current = rowY;
+    wrap.scrollTo({
+      top: Math.max(0, rowY - 12),
+      behavior: 'smooth',
+    });
+  }, [focusedStandMode, isPerforming, liveCursor]);
+
   const resultMap = useMemo(() => {
     const map = new Map<number, EvaluatedBeatResult>();
     if (!beatResults) return map;
@@ -206,18 +284,23 @@ export const AlphaTabScore: React.FC<AlphaTabScoreProps> = ({
   const accentColor = courseType === 'melodic' ? '#9E4F7E' : '#5562C8';
 
   return (
-    <div className="relative w-full rounded-2xl border border-[#DCE0F2] bg-white overflow-x-auto">
+    <div
+      ref={scrollWrapRef}
+      className={`relative w-full rounded-2xl border border-[#DCE0F2] bg-white ${
+        needsHorizontalScroll ? 'overflow-x-auto touch-pan-x touch-pan-y' : 'overflow-x-hidden touch-pan-y'
+      } ${focusedStandMode ? 'max-h-[44vh] sm:max-h-[54vh] overflow-y-auto' : ''}`}
+    >
       {renderError ? (
         <div className="p-6 text-sm text-[#C6384B]">
           Impossibile visualizzare lo spartito: {renderError}
         </div>
       ) : (
-        <div className="relative min-w-[540px] w-full select-none">
-          <div ref={hostRef} className="w-full min-h-[155px]" />
+        <div className="relative w-max min-w-full select-none">
+          <div ref={hostRef} className="w-full min-h-[164px]" />
 
-          {/* Post-performance note-by-note status indicators overlaid on rendered staff */}
+          {/* Post-performance note-by-note status indicators overlaid cleanly at exact note coordinates */}
           {isRendered && beatResults && beatBoxes.length > 0 && (
-            <div className="pointer-events-none absolute inset-0">
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
               {beatBoxes.map((box) => {
                 const res = resultMap.get(box.expectedIndex);
                 if (!res || res.isTiedContinuation) return null;
@@ -252,7 +335,7 @@ export const AlphaTabScore: React.FC<AlphaTabScoreProps> = ({
                       height: `${Math.max(36, box.h - 8)}px`,
                       backgroundColor: bandBg,
                     }}
-                    className="rounded-md flex flex-col items-center justify-end pb-0.5"
+                    className="absolute rounded-md flex flex-col items-center justify-end pb-0.5"
                   >
                     <span
                       style={{ backgroundColor: dotColor }}

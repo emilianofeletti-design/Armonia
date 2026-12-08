@@ -86,7 +86,7 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Topic selector: horizontal scroll on mobile, clean vertical list on desktop */}
-      <aside className="lg:col-span-4 space-y-3">
+      <aside className="lg:col-span-4 min-w-0 space-y-3">
         <div>
           <h1 className="font-display text-2xl font-semibold text-[#171A2B]">Lezioni Offline</h1>
           <p className="text-sm text-[#555C78] mt-1">
@@ -137,7 +137,7 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
       </aside>
 
       {/* Main Lesson Content */}
-      <article className="lg:col-span-8 rounded-3xl bg-white border border-[#E5E8F4] p-6 sm:p-8 space-y-8">
+      <article className="lg:col-span-8 min-w-0 rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-8 space-y-8">
         <header className="space-y-3 border-b border-[#EEF0FA] pb-6">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#555C78]">
             <span className="font-mono tabular-nums text-[#5562C8] font-medium">

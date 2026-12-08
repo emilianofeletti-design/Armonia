@@ -8,9 +8,13 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ command }) => {
   const base = process.env.VITE_BASE_PATH || (command === 'build' ? './' : '/');
+  const buildId = new Date().toISOString().slice(0, 16).replace('T', ' ');
 
   return {
     base,
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -27,7 +31,7 @@ export default defineConfig(({ command }) => {
           theme_color: '#5562C8',
           background_color: '#F8F9FD',
           display: 'standalone',
-          orientation: 'portrait-primary',
+          orientation: 'any',
           start_url: './',
           scope: './',
           lang: 'it',
@@ -54,9 +58,17 @@ export default defineConfig(({ command }) => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/font/Bravura.svg', '**/font/Bravura.eot', '**/font/Bravura.otf'],
+          globIgnores: [
+            '**/font/Bravura.svg',
+            '**/font/Bravura.eot',
+            '**/font/Bravura.otf',
+            '**/assets/aistudio/**',
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
