@@ -1,23 +1,34 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Headphones, Play, Sparkles, Volume2 } from 'lucide-react';
+import { Award, Headphones, Lock, Play, ShieldCheck, Sparkles, Volume2 } from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
-import type { InstrumentTimbre, PracticeMode, TopicId } from '../shared/types';
+import { SEAL_LABELS } from '../shared/learningEngine';
+import type {
+  CurriculumProgressionSnapshot,
+  InstrumentTimbre,
+  PracticeMode,
+  TopicId,
+} from '../shared/types';
 import { audioEngine } from '../engine/audioEngine';
 import { MiniPianoKeyboard } from './MiniPianoKeyboard';
 import { MusicalStaffSvg } from './MusicalStaffSvg';
 
 interface LessonsViewProps {
   selectedTopicId: TopicId;
+  progression: CurriculumProgressionSnapshot;
   onSelectTopic: (topicId: TopicId) => void;
   onStartPractice: (topicId: TopicId, mode: PracticeMode) => void;
+  onStartPlacementExam: (targetTopicId: TopicId) => void;
 }
 
 export const LessonsView: React.FC<LessonsViewProps> = ({
   selectedTopicId,
+  progression,
   onSelectTopic,
   onStartPractice,
+  onStartPlacementExam,
 }) => {
   const lesson = getLessonById(selectedTopicId);
+  const currentProg = progression.byTopic[lesson.id];
   const [activeHighlight, setActiveHighlight] = useState<number[]>(
     lesson.sections[0]?.interactiveExample?.highlightMidi ?? [60, 64, 67],
   );
@@ -89,6 +100,7 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
         >
           {CURRICULUM_LESSONS.map((item) => {
             const active = item.id === lesson.id;
+            const itemProg = progression.byTopic[item.id];
             return (
               <button
                 key={item.id}
@@ -108,7 +120,11 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
                     ·
                   </span>
                   <span className={active ? 'text-white/80' : 'text-[#555C78]'}>
-                    {item.estimatedMinutes} min
+                    {!itemProg.unlocked
+                      ? 'Bloccato (studio aperto)'
+                      : itemProg.seal !== 'none'
+                        ? `Sigillo ${SEAL_LABELS[itemProg.seal]}`
+                        : `${item.estimatedMinutes} min`}
                   </span>
                 </div>
                 <p className="mt-0.5 text-sm font-semibold whitespace-nowrap lg:whitespace-normal">
@@ -130,29 +146,59 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
             <span aria-hidden="true">·</span>
             <span>{lesson.estimatedMinutes} min di lettura</span>
             <span aria-hidden="true">·</span>
-            <span>Disponibile offline</span>
+            {currentProg.unlocked ? (
+              <span className="inline-flex items-center gap-1 font-medium text-[#171A2B]">
+                <Award className="w-3.5 h-3.5 text-[#5562C8]" />
+                <span>
+                  {currentProg.seal !== 'none'
+                    ? `Sigillo ${SEAL_LABELS[currentProg.seal]}`
+                    : 'Disponibile offline'}
+                </span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 font-medium text-[#9E4F7E]">
+                <Lock className="w-3.5 h-3.5" />
+                <span>Verifica bloccata · teoria leggibile</span>
+              </span>
+            )}
           </div>
           <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#171A2B]">
             {lesson.title}
           </h2>
           <p className="text-sm sm:text-base text-[#555C78] leading-relaxed">{lesson.summary}</p>
+          {!currentProg.unlocked && (
+            <p className="text-xs text-[#555C78]">{currentProg.lockReason}</p>
+          )}
           <div className="pt-2 grid grid-cols-2 sm:flex gap-2.5">
-            <button
-              type="button"
-              onClick={() => onStartPractice(lesson.id, 'quiz')}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#5562C8] text-white text-xs sm:text-sm font-semibold hover:bg-[#4652B4] transition-colors whitespace-nowrap"
-            >
-              <Sparkles className="w-4 h-4 shrink-0" />
-              <span>Quiz rapido</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onStartPractice(lesson.id, 'ear')}
-              className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#9E4F7E] text-white text-xs sm:text-sm font-semibold hover:bg-[#88416B] transition-colors whitespace-nowrap"
-            >
-              <Headphones className="w-4 h-4 shrink-0" />
-              <span>Ear Training</span>
-            </button>
+            {currentProg.unlocked ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onStartPractice(lesson.id, 'quiz')}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#5562C8] text-white text-xs sm:text-sm font-semibold hover:bg-[#4652B4] transition-colors whitespace-nowrap"
+                >
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>Quiz rapido</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStartPractice(lesson.id, 'ear')}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-[#9E4F7E] text-white text-xs sm:text-sm font-semibold hover:bg-[#88416B] transition-colors whitespace-nowrap"
+                >
+                  <Headphones className="w-4 h-4 shrink-0" />
+                  <span>Ear Training</span>
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStartPlacementExam(lesson.id)}
+                className="col-span-2 inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-xl bg-[#171A2B] text-white text-xs sm:text-sm font-semibold hover:bg-[#272C45] transition-colors whitespace-nowrap"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>Sblocca con Esame di Sbarramento (8 domande)</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -297,22 +343,35 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
 
         {/* Practice CTAs */}
         <footer className="pt-4 border-t border-[#EEF0FA] grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => onStartPractice(lesson.id, 'quiz')}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#5562C8] text-white text-sm font-semibold hover:bg-[#4652B4] transition-colors whitespace-nowrap"
-          >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>Metti alla prova la teoria</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onStartPractice(lesson.id, 'ear')}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#9E4F7E] text-white text-sm font-semibold hover:bg-[#88416B] transition-colors whitespace-nowrap"
-          >
-            <Headphones className="w-4 h-4 shrink-0" />
-            <span>Avvia Ear Training</span>
-          </button>
+          {currentProg.unlocked ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onStartPractice(lesson.id, 'quiz')}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#5562C8] text-white text-sm font-semibold hover:bg-[#4652B4] transition-colors whitespace-nowrap"
+              >
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span>Metti alla prova la teoria</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onStartPractice(lesson.id, 'ear')}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#9E4F7E] text-white text-sm font-semibold hover:bg-[#88416B] transition-colors whitespace-nowrap"
+              >
+                <Headphones className="w-4 h-4 shrink-0" />
+                <span>Avvia Ear Training</span>
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onStartPlacementExam(lesson.id)}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#171A2B] text-white text-sm font-semibold hover:bg-[#272C45] transition-colors whitespace-nowrap"
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>Sblocca con Esame di Sbarramento</span>
+            </button>
+          )}
         </footer>
       </article>
     </div>

@@ -16,14 +16,21 @@ import {
   midiToNoteName,
 } from '../src/shared/musicData.ts';
 import {
+  applyPlacementExamPass,
   buildDailyStudyRecommendations,
   calculateQuestionScore,
+  computeConsistencyBonus,
+  computeCurriculumProgression,
   computeSessionAnalytics,
+  computeTopicSeal,
   createSeededRng,
   evaluateKeyboardAnswer,
   generateDeterministicSequence,
+  generatePlacementExamSequence,
   generateTargetedReviewSequence,
   hashString,
+  isPlacementExamPassed,
+  isQualifyingStreakSession,
   toLocalIsoDate,
   updateTopicMasteryAfterSession,
 } from '../src/shared/learningEngine.ts';
@@ -1751,6 +1758,188 @@ async function main() {
         }
       }
     }
+  });
+
+  await runTest('Anti-farming daily streak rejects <5 questions or <70% accuracy', () => {
+    assert.equal(isQualifyingStreakSession({ totalQuestions: 4, accuracyPct: 100 }), false);
+    assert.equal(isQualifyingStreakSession({ totalQuestions: 8, accuracyPct: 69 }), false);
+    assert.equal(isQualifyingStreakSession({ totalQuestions: 5, accuracyPct: 70 }), true);
+    assert.equal(isQualifyingStreakSession({ totalQuestions: 8, accuracyPct: 95 }), true);
+  });
+
+  await runTest('Consistency XP bonus requires >=80% accuracy and caps at +25% for 5+ days', () => {
+    const lowAcc = computeConsistencyBonus(10, 79, 1000, 8);
+    assert.equal(lowAcc.eligibleForBonus, false);
+    assert.equal(lowAcc.bonusPct, 0);
+    assert.equal(lowAcc.bonusXp, 0);
+    assert.equal(lowAcc.multiplier, 1);
+
+    const day2 = computeConsistencyBonus(2, 85, 1000, 8);
+    assert.equal(day2.eligibleForBonus, true);
+    assert.equal(day2.bonusPct, 10);
+    assert.equal(day2.bonusXp, 100);
+    assert.equal(day2.multiplier, 1.1);
+
+    const day9Capped = computeConsistencyBonus(9, 100, 1000, 8);
+    assert.equal(day9Capped.bonusPct, 25);
+    assert.equal(day9Capped.bonusXp, 250);
+    assert.equal(day9Capped.multiplier, 1.25);
+  });
+
+  await runTest('Gradual module unlock starts at 01-02 and requires Theory>=75% + Ear>=70% to advance', () => {
+    const fresh = computeCurriculumProgression({}, [], 0);
+    assert.equal(fresh.byTopic['notazione'].unlocked, true);
+    assert.equal(fresh.byTopic['scala-cromatica'].unlocked, true);
+    assert.equal(fresh.byTopic['scale-maggiori'].unlocked, false);
+    assert.equal(fresh.rank.unlockedModulesCount, 2);
+    assert.equal(fresh.rank.rankTitle, 'Esordiente');
+
+    const onlyTheory: Partial<Record<TopicId, TopicMastery>> = {
+      'scala-cromatica': {
+        userId: 'u1',
+        topicId: 'scala-cromatica',
+        quizMastery: 95,
+        earMastery: 50,
+        questionsAnswered: 16,
+        correctAnswers: 13,
+        avgResponseMs: 3200,
+        bestScore: 900,
+        currentLevel: 1,
+        easeFactor: 2.5,
+        intervalDays: 1,
+        nextReviewAt: new Date().toISOString(),
+        recentHashes: [],
+      },
+    };
+    const blockedByEar = computeCurriculumProgression(onlyTheory, [], 1);
+    assert.equal(blockedByEar.byTopic['scale-maggiori'].unlocked, false);
+    assert.equal(blockedByEar.byTopic['scala-cromatica'].seal, 'bronze');
+    assert.equal(blockedByEar.rank.rankTitle, 'Apprendista');
+
+    const bothReady: Partial<Record<TopicId, TopicMastery>> = {
+      'scala-cromatica': {
+        ...onlyTheory['scala-cromatica']!,
+        earMastery: 72,
+      },
+    };
+    const unlockedNext = computeCurriculumProgression(bothReady, [], 2);
+    assert.equal(unlockedNext.byTopic['scale-maggiori'].unlocked, true);
+  });
+
+  await runTest('Mastery Seals enforce both competence AND speed (<=4500ms) for Gold Seal', () => {
+    const slowPerfect: TopicMastery = {
+      userId: 'u1',
+      topicId: 'notazione',
+      quizMastery: 100,
+      earMastery: 100,
+      questionsAnswered: 20,
+      correctAnswers: 20,
+      avgResponseMs: 6200,
+      bestScore: 1200,
+      currentLevel: 3,
+      easeFactor: 2.8,
+      intervalDays: 7,
+      nextReviewAt: new Date().toISOString(),
+      recentHashes: [],
+    };
+    assert.equal(computeTopicSeal(slowPerfect), 'silver');
+    const fastPerfect: TopicMastery = { ...slowPerfect, avgResponseMs: 3800 };
+    assert.equal(computeTopicSeal(fastPerfect), 'gold');
+  });
+
+  await runTest('Difficulty levels inside a module unlock progressively with competence + speed', () => {
+    const startProg = computeCurriculumProgression({}, [], 0);
+    assert.deepEqual(startProg.byTopic['notazione'].unlockedLevels, ['beginner']);
+
+    const fastBeginnerProg = computeCurriculumProgression(
+      {},
+      [
+        {
+          id: 's1',
+          userId: 'u1',
+          topicId: 'notazione',
+          mode: 'quiz',
+          skillLevel: 'beginner',
+          totalQuestions: 8,
+          correctCount: 7,
+          accuracyPct: 88,
+          avgResponseMs: 3900,
+          totalScore: 1050,
+          speedBonusTotal: 200,
+          maxStreak: 6,
+          seed: 1,
+          weakConcepts: [],
+          completedAt: new Date().toISOString(),
+        },
+      ],
+      1,
+    );
+    assert.deepEqual(fastBeginnerProg.byTopic['notazione'].unlockedLevels, ['beginner', 'intermediate']);
+
+    const fastIntermediateProg = computeCurriculumProgression(
+      {},
+      [
+        {
+          id: 's2',
+          userId: 'u1',
+          topicId: 'notazione',
+          mode: 'ear',
+          skillLevel: 'intermediate',
+          totalQuestions: 8,
+          correctCount: 7,
+          accuracyPct: 88,
+          avgResponseMs: 4100,
+          totalScore: 1120,
+          speedBonusTotal: 260,
+          maxStreak: 6,
+          seed: 2,
+          weakConcepts: [],
+          completedAt: new Date().toISOString(),
+        },
+      ],
+      2,
+    );
+    assert.deepEqual(
+      fastIntermediateProg.byTopic['notazione'].unlockedLevels,
+      ['beginner', 'intermediate', 'advanced'],
+    );
+  });
+
+  await runTest('Placement Exam generates 8 mixed questions on prerequisite & unlocks target at >=85% <=8s', () => {
+    const plan = generatePlacementExamSequence('scale-maggiori', 777);
+    assert.equal(plan.prerequisiteTopicId, 'scala-cromatica');
+    assert.equal(plan.questions.length, 8);
+    assert.ok(plan.questions.some((q) => q.mode === 'quiz'));
+    assert.ok(plan.questions.some((q) => q.mode === 'ear'));
+
+    assert.equal(isPlacementExamPassed({ totalQuestions: 8, accuracyPct: 75, avgResponseMs: 3000 }), false);
+    assert.equal(isPlacementExamPassed({ totalQuestions: 8, accuracyPct: 100, avgResponseMs: 8500 }), false);
+    assert.equal(isPlacementExamPassed({ totalQuestions: 8, accuracyPct: 88, avgResponseMs: 4200 }), true);
+
+    const mockAnalytics = computeSessionAnalytics('scala-cromatica', 'quiz', 'intermediate', 777, [
+      {
+        questionId: 'q1',
+        signatureHash: 'h1',
+        conceptTag: 'c1',
+        selectedIndex: 0,
+        correctIndex: 0,
+        isCorrect: true,
+        responseMs: 3500,
+        basePoints: 100,
+        speedBonus: 40,
+        streakMultiplier: 1,
+        totalPoints: 140,
+      },
+    ]);
+    const promoted = applyPlacementExamPass(undefined, 'u1', 'scala-cromatica', {
+      ...mockAnalytics,
+      totalQuestions: 8,
+      correctCount: 7,
+      accuracyPct: 88,
+      avgResponseMs: 3500,
+    });
+    const afterProg = computeCurriculumProgression({ 'scala-cromatica': promoted }, [], 1);
+    assert.equal(afterProg.byTopic['scale-maggiori'].unlocked, true);
   });
 
   // Summary output

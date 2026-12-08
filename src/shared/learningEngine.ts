@@ -4,6 +4,7 @@ import {
   CIRCLE_OF_FIFTHS,
   CONCRETE_SEVENTHS,
   CONCRETE_TRIADS,
+  CURRICULUM_LESSONS,
   INTERVALS,
   MAJOR_MODES,
   MAJOR_SCALES,
@@ -17,8 +18,12 @@ import {
 } from './musicData';
 import type {
   AnswerRecord,
+  ConsistencyBonusSummary,
+  CurriculumProgressionSnapshot,
   KeyboardAnswerSpec,
+  MasterySeal,
   MusicQuestion,
+  MusicianRankSummary,
   PracticeMode,
   PracticeSessionRecord,
   SessionAnalytics,
@@ -26,6 +31,7 @@ import type {
   StudyRecommendation,
   TopicId,
   TopicMastery,
+  TopicProgressionState,
   UserProfile,
 } from './types';
 
@@ -3009,4 +3015,315 @@ export function generateTargetedReviewSequence(req: TargetedReviewRequest): Targ
     headline,
   };
 }
+
+/**
+ * Anti-farming daily streak validation:
+ * Passive app opens or low-effort attempts NEVER count toward the streak.
+ * Requires at least 5 completed questions AND >= 70% accuracy.
+ */
+export function isQualifyingStreakSession(
+  analytics: Pick<SessionAnalytics, 'totalQuestions' | 'accuracyPct'>,
+): boolean {
+  return analytics.totalQuestions >= 5 && analytics.accuracyPct >= 70;
+}
+
+/**
+ * Computes the capped consistency bonus multiplier (+5% per streak day, max +25% at 5+ days).
+ * Crucially, it only triggers when accuracyPct >= 80% and only boosts XP — never mastery %, seals, or unlocks.
+ */
+export function computeConsistencyBonus(
+  streakDays: number,
+  accuracyPct: number,
+  baseSessionScore: number,
+  totalQuestions = 5,
+): ConsistencyBonusSummary {
+  const qualifiedForStreak = totalQuestions >= 5 && accuracyPct >= 70;
+  const clampedStreak = Math.max(0, Math.round(streakDays));
+  const eligibleForBonus = accuracyPct >= 80 && clampedStreak >= 1 && baseSessionScore > 0;
+  const bonusPct = eligibleForBonus ? Math.min(25, clampedStreak * 5) : 0;
+  const multiplier = Number((1 + bonusPct / 100).toFixed(2));
+  const bonusXp = eligibleForBonus ? Math.round(baseSessionScore * (bonusPct / 100)) : 0;
+
+  return {
+    qualifiedForStreak,
+    eligibleForBonus,
+    multiplier,
+    bonusPct,
+    bonusXp,
+  };
+}
+
+/**
+ * Derives per-module Mastery Seal ("Sigillo") from Theory, Ear Training, and response latency.
+ */
+export function computeTopicSeal(mastery: TopicMastery | undefined): MasterySeal {
+  if (!mastery || mastery.questionsAnswered === 0) return 'none';
+  if (
+    mastery.quizMastery >= 90 &&
+    mastery.earMastery >= 90 &&
+    mastery.avgResponseMs > 0 &&
+    mastery.avgResponseMs <= 4500
+  ) {
+    return 'gold';
+  }
+  if (mastery.quizMastery >= 75 && mastery.earMastery >= 75) {
+    return 'silver';
+  }
+  if (mastery.quizMastery >= 75 || mastery.earMastery >= 75) {
+    return 'bronze';
+  }
+  return 'none';
+}
+
+export const SEAL_LABELS: Record<MasterySeal, string> = {
+  none: 'In corso',
+  bronze: 'Bronzo',
+  silver: 'Argento',
+  gold: 'Oro',
+};
+
+/**
+ * Computes progressive module unlocks (01 -> 12), per-module difficulty unlocks
+ * (Principiante -> Intermedio -> Avanzato), Mastery Seals, and Musician Rank purely from persisted mastery + sessions.
+ */
+export function computeCurriculumProgression(
+  masteryMap: Partial<Record<TopicId, TopicMastery>>,
+  sessions: PracticeSessionRecord[] = [],
+  currentStreak = 0,
+): CurriculumProgressionSnapshot {
+  const byTopic = {} as Record<TopicId, TopicProgressionState>;
+  const lessonById = new Map(CURRICULUM_LESSONS.map((l) => [l.id, l]));
+
+  let bronzeOrBetterCount = 0;
+  let silverOrBetterCount = 0;
+  let goldCount = 0;
+  let unlockedModulesCount = 0;
+
+  TOPIC_ORDER.forEach((topicId, idx) => {
+    const order = idx + 1;
+    const mastery = masteryMap[topicId];
+    const topicSessions = sessions.filter((s) => s.topicId === topicId);
+    const prerequisiteTopicId = idx >= 2 ? TOPIC_ORDER[idx - 1] : null;
+    const prevMastery = prerequisiteTopicId ? masteryMap[prerequisiteTopicId] : undefined;
+    const prevLessonTitle = prerequisiteTopicId
+      ? lessonById.get(prerequisiteTopicId)?.shortTitle ?? prerequisiteTopicId
+      : '';
+
+    const hasOwnActivity = Boolean((mastery && mastery.questionsAnswered > 0) || topicSessions.length > 0);
+    const prevCompetenceMet = Boolean(
+      prevMastery && prevMastery.quizMastery >= 75 && prevMastery.earMastery >= 70,
+    );
+
+    // Modules 01 and 02 are open immediately so beginners can learn notation & chromatic steps right away.
+    const unlocked = idx <= 1 || prevCompetenceMet || hasOwnActivity;
+    const lockReason = unlocked
+      ? ''
+      : `Completa "${prevLessonTitle}" (Teoria ≥75% e Ear ≥70%) oppure supera l’Esame di Sbarramento.`;
+
+    const unlockedLevels: SkillLevel[] = [];
+    const levelLockReasons: Record<SkillLevel, string> = {
+      beginner: '',
+      intermediate: 'Sblocca con Teoria ≥75% ed Ear ≥65% (o ≥80% entro 6.0s in Principiante).',
+      advanced: 'Sblocca con Teoria ≥85%, Ear ≥80% e ≤5.0s (o ≥85% entro 5.0s in Intermedio).',
+    };
+
+    if (unlocked) {
+      unlockedModulesCount += 1;
+      unlockedLevels.push('beginner');
+
+      const qm = mastery?.quizMastery ?? 0;
+      const em = mastery?.earMastery ?? 0;
+      const avgMs = mastery?.avgResponseMs ?? 0;
+
+      const hasFastBeginnerWin = topicSessions.some(
+        (s) =>
+          s.skillLevel === 'beginner' &&
+          s.accuracyPct >= 80 &&
+          (s.avgResponseMs <= 6000 || s.avgResponseMs === 0),
+      );
+      const hasLegacyIntermediateOrHigher = topicSessions.some(
+        (s) => s.skillLevel === 'intermediate' || s.skillLevel === 'advanced',
+      );
+      const intermediateUnlocked =
+        (qm >= 75 && em >= 65) ||
+        hasFastBeginnerWin ||
+        hasLegacyIntermediateOrHigher ||
+        (mastery?.currentLevel ?? 1) >= 2;
+
+      if (intermediateUnlocked) {
+        unlockedLevels.push('intermediate');
+        levelLockReasons.intermediate = '';
+      }
+
+      const hasFastIntermediateWin = topicSessions.some(
+        (s) =>
+          s.skillLevel === 'intermediate' &&
+          s.accuracyPct >= 85 &&
+          s.avgResponseMs > 0 &&
+          s.avgResponseMs <= 5000,
+      );
+      const hasLegacyAdvanced = topicSessions.some((s) => s.skillLevel === 'advanced');
+      const advancedUnlocked =
+        intermediateUnlocked &&
+        ((qm >= 85 && em >= 80 && avgMs > 0 && avgMs <= 5000) ||
+          hasFastIntermediateWin ||
+          hasLegacyAdvanced ||
+          (mastery?.currentLevel ?? 1) >= 3);
+
+      if (advancedUnlocked) {
+        unlockedLevels.push('advanced');
+        levelLockReasons.advanced = '';
+      }
+    } else {
+      levelLockReasons.beginner = lockReason;
+      levelLockReasons.intermediate = lockReason;
+      levelLockReasons.advanced = lockReason;
+    }
+
+    const seal = computeTopicSeal(mastery);
+    if (seal === 'gold') {
+      goldCount += 1;
+      silverOrBetterCount += 1;
+      bronzeOrBetterCount += 1;
+    } else if (seal === 'silver') {
+      silverOrBetterCount += 1;
+      bronzeOrBetterCount += 1;
+    } else if (seal === 'bronze') {
+      bronzeOrBetterCount += 1;
+    }
+
+    byTopic[topicId] = {
+      topicId,
+      order,
+      unlocked,
+      unlockedLevels,
+      prerequisiteTopicId,
+      lockReason,
+      levelLockReasons,
+      seal,
+      canTakePlacementExam: !unlocked,
+    };
+  });
+
+  let rankTitle = 'Esordiente';
+  let nextRankTitle: string | null = 'Apprendista';
+  let nextRankThresholdLabel: string | null = 'Ottieni 1 Sigillo Bronzo o superiore';
+
+  if (goldCount >= 4 && silverOrBetterCount >= 9) {
+    rankTitle = 'Maestro';
+    nextRankTitle = null;
+    nextRankThresholdLabel = null;
+  } else if (silverOrBetterCount >= 6) {
+    rankTitle = 'Armonista';
+    nextRankTitle = 'Maestro';
+    nextRankThresholdLabel = '4 Sigilli Oro + 9 moduli Argento+';
+  } else if (silverOrBetterCount >= 3) {
+    rankTitle = 'Esecutore';
+    nextRankTitle = 'Armonista';
+    nextRankThresholdLabel = '6 Sigilli Argento o Oro';
+  } else if (bronzeOrBetterCount >= 1) {
+    rankTitle = 'Apprendista';
+    nextRankTitle = 'Esecutore';
+    nextRankThresholdLabel = '3 Sigilli Argento o Oro';
+  }
+
+  const rank: MusicianRankSummary = {
+    rankTitle,
+    nextRankTitle,
+    nextRankThresholdLabel,
+    unlockedModulesCount,
+    totalModulesCount: TOPIC_ORDER.length,
+    bronzeOrBetterCount,
+    silverOrBetterCount,
+    goldCount,
+    consistencyBonusPct: Math.min(25, Math.max(0, Math.round(currentStreak)) * 5),
+    maxConsistencyBonusPct: 25,
+  };
+
+  return { byTopic, rank };
+}
+
+/**
+ * Generates an 8-question mixed (4 Quiz + 4 Ear Training) Placement / Skip Exam
+ * verifying mastery on the prerequisite module so experienced students can unlock locked modules cleanly.
+ */
+export function generatePlacementExamSequence(
+  targetTopicId: TopicId,
+  seed: number,
+  recentHashes: string[] = [],
+): { prerequisiteTopicId: TopicId; questions: MusicQuestion[] } {
+  const idx = TOPIC_ORDER.indexOf(targetTopicId);
+  const prerequisiteTopicId: TopicId = idx >= 1 ? TOPIC_ORDER[idx - 1] : TOPIC_ORDER[0];
+
+  const quizQuestions = generateDeterministicSequence({
+    topicId: prerequisiteTopicId,
+    mode: 'quiz',
+    skillLevel: 'intermediate',
+    count: 4,
+    seed: hashString(`${seed}:placement:quiz:${targetTopicId}`),
+    recentHashes,
+  });
+
+  const earQuestions = generateDeterministicSequence({
+    topicId: prerequisiteTopicId,
+    mode: 'ear',
+    skillLevel: 'intermediate',
+    count: 4,
+    seed: hashString(`${seed}:placement:ear:${targetTopicId}`),
+    recentHashes,
+  });
+
+  const interleaved: MusicQuestion[] = [];
+  const maxLen = Math.max(quizQuestions.length, earQuestions.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (quizQuestions[i]) interleaved.push(quizQuestions[i]);
+    if (earQuestions[i]) interleaved.push(earQuestions[i]);
+  }
+
+  return {
+    prerequisiteTopicId,
+    questions: interleaved.slice(0, 8),
+  };
+}
+
+/**
+ * Placement exam passes when accuracy >= 85% across >= 6 questions with prompt recall (<= 8.0s avg).
+ */
+export function isPlacementExamPassed(
+  analytics: Pick<SessionAnalytics, 'totalQuestions' | 'accuracyPct' | 'avgResponseMs'>,
+): boolean {
+  return analytics.totalQuestions >= 6 && analytics.accuracyPct >= 85 && analytics.avgResponseMs <= 8000;
+}
+
+/**
+ * Applies a passing Placement Exam result onto the prerequisite TopicMastery record
+ * so competence gates (>=75% Theory, >=70% Ear) unlock the target module consistently online & offline.
+ */
+export function applyPlacementExamPass(
+  existing: TopicMastery | undefined,
+  userId: string,
+  prerequisiteTopicId: TopicId,
+  analytics: SessionAnalytics,
+  nowDate: Date = new Date(),
+): TopicMastery {
+  const updated = updateTopicMasteryAfterSession(
+    existing,
+    userId,
+    { ...analytics, topicId: prerequisiteTopicId },
+    nowDate,
+  );
+
+  const quizMastery = Math.max(updated.quizMastery, 75);
+  const earMastery = Math.max(updated.earMastery, 70);
+  const combined = Math.round((quizMastery + earMastery) / 2);
+
+  return {
+    ...updated,
+    topicId: prerequisiteTopicId,
+    quizMastery,
+    earMastery,
+    currentLevel: Math.max(updated.currentLevel, combined >= 82 ? 3 : 2),
+  };
+}
+
 

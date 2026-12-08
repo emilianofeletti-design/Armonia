@@ -1,8 +1,24 @@
 import React from 'react';
-import { ArrowRight, BookOpen, Headphones, Play, Sparkles, Zap } from 'lucide-react';
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  Headphones,
+  Lock,
+  Play,
+  ShieldCheck,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
-import { buildDailyStudyRecommendations, toLocalIsoDate } from '../shared/learningEngine';
+import {
+  SEAL_LABELS,
+  buildDailyStudyRecommendations,
+  toLocalIsoDate,
+} from '../shared/learningEngine';
 import type {
+  CurriculumProgressionSnapshot,
+  MasterySeal,
   PracticeMode,
   PracticeSessionRecord,
   SkillLevel,
@@ -16,7 +32,9 @@ interface DashboardViewProps {
   profile: UserProfile;
   masteryMap: Partial<Record<TopicId, TopicMastery>>;
   sessions: PracticeSessionRecord[];
+  progression: CurriculumProgressionSnapshot;
   onStartPractice: (topicId: TopicId, mode: PracticeMode, level?: SkillLevel) => void;
+  onStartPlacementExam: (targetTopicId: TopicId) => void;
   onStartTargetedReview: () => void;
   onOpenLesson: (topicId: TopicId) => void;
 }
@@ -27,16 +45,26 @@ const LEVEL_LABELS: Record<SkillLevel, string> = {
   advanced: 'Avanzato',
 };
 
+const SEAL_COLOR: Record<MasterySeal, string> = {
+  none: 'text-[#7D85A2]',
+  bronze: 'text-[#9A5B25]',
+  silver: 'text-[#4E5D78]',
+  gold: 'text-[#B57B0A]',
+};
+
 export const DashboardView: React.FC<DashboardViewProps> = ({
   profile,
   masteryMap,
   sessions,
+  progression,
   onStartPractice,
+  onStartPlacementExam,
   onStartTargetedReview,
   onOpenLesson,
 }) => {
   const recommendations = buildDailyStudyRecommendations(profile, masteryMap);
-  const topRec = recommendations[0];
+  const topRec =
+    recommendations.find((r) => progression.byTopic[r.topicId].unlocked) ?? recommendations[0];
   const topLesson = getLessonById(topRec.topicId);
 
   const recentWeakSet = new Set(
@@ -44,7 +72,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
   const dueReviewCount = recommendations.filter((r) => {
     const m = masteryMap[r.topicId];
-    return Boolean(m && m.questionsAnswered > 0 && r.dueForReview);
+    return Boolean(
+      progression.byTopic[r.topicId].unlocked &&
+        m &&
+        m.questionsAnswered > 0 &&
+        r.dueForReview,
+    );
   }).length;
   const flashHeadline =
     recentWeakSet.size > 0
@@ -76,6 +109,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     0,
   );
   const avgMs = weightedAnswered > 0 ? Math.round(weightedMsSum / weightedAnswered) : 0;
+  const { rank } = progression;
 
   return (
     <div className="space-y-8">
@@ -85,11 +119,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="relative z-10 p-6 sm:p-8 lg:p-10 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#555C78]">
-              <span>Percorso adattivo</span>
+              <span className="font-semibold text-[#171A2B]">Grado {rank.rankTitle}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">
+                {rank.unlockedModulesCount}/{rank.totalModulesCount} moduli attivi
+              </span>
               <span aria-hidden="true">·</span>
               <span>Livello {LEVEL_LABELS[profile.skillLevel]}</span>
-              <span aria-hidden="true">·</span>
-              <span>Offline pronto</span>
             </div>
             <h1 className="font-display text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-[#171A2B]">
               {topLesson.order < 10 ? `0${topLesson.order}. ` : `${topLesson.order}. `}
@@ -153,22 +189,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
       >
         <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
-          <p className="text-xs font-medium text-[#555C78]">Serie attiva</p>
+          <p className="text-xs font-medium text-[#555C78]">Serie qualificata</p>
           <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#171A2B]">
             {profile.currentStreak}
             <span className="ml-1 font-sans text-xs font-normal text-[#555C78]">giorni</span>
           </p>
           <p className="mt-1 text-xs text-[#7D85A2] font-mono tabular-nums">
-            Record: {profile.longestStreak} gg
+            {rank.consistencyBonusPct > 0
+              ? `+${rank.consistencyBonusPct}% XP (se acc. ≥80%) · Max ${profile.longestStreak} gg`
+              : `Valida con ≥5 dom. e ≥70% · Max ${profile.longestStreak} gg`}
           </p>
         </div>
 
         <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
-          <p className="text-xs font-medium text-[#555C78]">Punteggio totale</p>
+          <p className="text-xs font-medium text-[#555C78]">Punteggio e Sigilli</p>
           <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#5562C8]">
             {profile.totalXp.toLocaleString('it-IT')}
           </p>
-          <p className="mt-1 text-xs text-[#7D85A2]">Accuratezza + velocità</p>
+          <p className="mt-1 text-xs text-[#7D85A2] font-mono tabular-nums">
+            {rank.goldCount} Oro · {rank.silverOrBetterCount} Argento+ · {rank.bronzeOrBetterCount} Bronzo+
+          </p>
         </div>
 
         <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
@@ -186,7 +226,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <p className="mt-1.5 font-mono tabular-nums text-2xl sm:text-3xl font-semibold text-[#9E4F7E]">
             {avgMs > 0 ? `${(avgMs / 1000).toFixed(1)}s` : '—'}
           </p>
-          <p className="mt-1 text-xs text-[#7D85A2]">Tempo medio per risposta</p>
+          <p className="mt-1 text-xs text-[#7D85A2]">Sigillo Oro: ≤4.5s e ≥90%</p>
         </div>
       </section>
 
@@ -222,17 +262,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Programma di Teoria ed Ear Training
             </h2>
             <p className="text-sm text-[#555C78] mt-0.5">
-              Dodici moduli progressivi — dalla notazione ai modi e alle progressioni armoniche — senza ripetizioni sistematiche.
+              Sblocca ogni modulo con Teoria ≥75% ed Ear ≥70% sul modulo precedente, oppure supera l’Esame di Sbarramento.
             </p>
           </div>
           <p className="text-xs text-[#555C78] font-mono tabular-nums">
-            {CURRICULUM_LESSONS.length} argomenti · accesso offline
+            {rank.nextRankTitle
+              ? `Prossimo grado: ${rank.nextRankTitle}`
+              : 'Grado massimo: Maestro'}
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {CURRICULUM_LESSONS.map((lesson) => {
             const mastery = masteryMap[lesson.id];
+            const prog = progression.byTopic[lesson.id];
             const quizPct = mastery?.quizMastery ?? 0;
             const earPct = mastery?.earMastery ?? 0;
             const isFocus = profile.focusTopics.includes(lesson.id);
@@ -241,7 +284,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             return (
               <article
                 key={lesson.id}
-                className="rounded-2xl bg-white border border-[#E5E8F4] p-5 flex flex-col justify-between gap-5 hover:border-[#C7CEE9] transition-colors"
+                className={`rounded-2xl border p-5 flex flex-col justify-between gap-5 transition-colors ${
+                  prog.unlocked
+                    ? 'bg-white border-[#E5E8F4] hover:border-[#C7CEE9]'
+                    : 'bg-[#FAFBFD] border-[#E5E8F4]'
+                }`}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 text-xs text-[#555C78]">
@@ -249,14 +296,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       {String(lesson.order).padStart(2, '0')}
                     </span>
                     <div className="flex items-center gap-1.5 truncate">
-                      <span>{lesson.estimatedMinutes} min</span>
+                      {!prog.unlocked ? (
+                        <span className="inline-flex items-center gap-1 font-medium text-[#6C7390]">
+                          <Lock className="w-3 h-3 shrink-0" />
+                          <span>Bloccato</span>
+                        </span>
+                      ) : prog.seal !== 'none' ? (
+                        <span className={`inline-flex items-center gap-1 font-semibold ${SEAL_COLOR[prog.seal]}`}>
+                          <Award className="w-3.5 h-3.5 shrink-0" />
+                          <span>Sigillo {SEAL_LABELS[prog.seal]}</span>
+                        </span>
+                      ) : (
+                        <span>{lesson.estimatedMinutes} min</span>
+                      )}
+
                       {isFocus && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[#9E4F7E] font-medium">Nel tuo piano</span>
+                          <span className="text-[#9E4F7E] font-medium">Nel piano</span>
                         </>
                       )}
-                      {rec?.dueForReview && mastery && mastery.questionsAnswered > 0 && (
+                      {prog.unlocked && rec?.dueForReview && mastery && mastery.questionsAnswered > 0 && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="text-[#5562C8] font-medium">Ripasso</span>
@@ -269,7 +329,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {lesson.title}
                   </h3>
                   <p className="mt-1.5 text-sm text-[#555C78] leading-relaxed">
-                    {lesson.subtitle}
+                    {prog.unlocked ? lesson.subtitle : prog.lockReason}
                   </p>
                 </div>
 
@@ -317,22 +377,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <BookOpen className="w-3.5 h-3.5 text-[#555C78] shrink-0" />
                       <span>Lezione</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onStartPractice(lesson.id, 'quiz')}
-                      className="min-h-[44px] px-2.5 rounded-xl bg-[#5562C8] text-xs font-medium text-white hover:bg-[#4652B4] transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
-                    >
-                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                      <span>Quiz</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onStartPractice(lesson.id, 'ear')}
-                      className="min-h-[44px] px-2.5 rounded-xl bg-[#9E4F7E] text-xs font-medium text-white hover:bg-[#88416B] transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
-                    >
-                      <Headphones className="w-3.5 h-3.5 shrink-0" />
-                      <span>Ear</span>
-                    </button>
+
+                    {prog.unlocked ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onStartPractice(lesson.id, 'quiz')}
+                          className="min-h-[44px] px-2.5 rounded-xl bg-[#5562C8] text-xs font-medium text-white hover:bg-[#4652B4] transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+                        >
+                          <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                          <span>Quiz</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onStartPractice(lesson.id, 'ear')}
+                          className="min-h-[44px] px-2.5 rounded-xl bg-[#9E4F7E] text-xs font-medium text-white hover:bg-[#88416B] transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+                        >
+                          <Headphones className="w-3.5 h-3.5 shrink-0" />
+                          <span>Ear</span>
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onStartPlacementExam(lesson.id)}
+                        className="col-span-2 min-h-[44px] px-3 rounded-xl bg-[#171A2B] text-xs font-semibold text-white hover:bg-[#272C45] transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>Esame di sbarramento</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </article>
@@ -367,3 +441,4 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     </div>
   );
 };
+

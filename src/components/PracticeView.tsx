@@ -2,13 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
+  Award,
   CheckCircle2,
   Eraser,
   Headphones,
   ListChecks,
+  Lock,
   Piano,
   Play,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Volume2,
   XCircle,
@@ -16,15 +19,18 @@ import {
 } from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById, midiToNoteName } from '../shared/musicData';
 import {
+  SEAL_LABELS,
   calculateQuestionScore,
   computeSessionAnalytics,
   evaluateKeyboardAnswer,
   generateDeterministicSequence,
+  generatePlacementExamSequence,
   generateTargetedReviewSequence,
 } from '../shared/learningEngine';
 import type {
   AnswerInputMode,
   AnswerRecord,
+  CurriculumProgressionSnapshot,
   InstrumentTimbre,
   MusicQuestion,
   OctaveShift,
@@ -47,9 +53,12 @@ interface PracticeViewProps {
   initialLevel: SkillLevel;
   autoStartSignal: number;
   targetedReviewSignal?: number;
+  placementTargetTopic?: TopicId;
+  placementExamSignal?: number;
   masteryMap: Partial<Record<TopicId, TopicMastery>>;
   sessions: PracticeSessionRecord[];
-  onSessionComplete: (analytics: SessionAnalytics) => Promise<void>;
+  progression: CurriculumProgressionSnapshot;
+  onSessionComplete: (analytics: SessionAnalytics) => Promise<SessionAnalytics | void>;
   onReturnDashboard: () => void;
 }
 
@@ -78,8 +87,11 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   initialLevel,
   autoStartSignal,
   targetedReviewSignal = 0,
+  placementTargetTopic = 'scale-maggiori',
+  placementExamSignal = 0,
   masteryMap,
   sessions,
+  progression,
   onSessionComplete,
   onReturnDashboard,
 }) => {
@@ -93,6 +105,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
   const [phase, setPhase] = useState<'setup' | 'active' | 'summary'>('setup');
   const [isTargetedReview, setIsTargetedReview] = useState<boolean>(false);
+  const [isPlacementExam, setIsPlacementExam] = useState<boolean>(false);
+  const [placementTarget, setPlacementTarget] = useState<TopicId>(placementTargetTopic);
   const [reviewHeadline, setReviewHeadline] = useState<string>('');
   const [questions, setQuestions] = useState<MusicQuestion[]>([]);
   const [sessionSeed, setSessionSeed] = useState<number>(0);
@@ -115,6 +129,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const questionStartRef = useRef<number>(0);
   const lastAutoSignalRef = useRef<number>(0);
   const lastReviewSignalRef = useRef<number>(0);
+  const lastPlacementSignalRef = useRef<number>(0);
   const audioTimerRef = useRef<number | null>(null);
   const autoPlayTimerRef = useRef<number | null>(null);
   const isSubmittingRef = useRef<boolean>(false);
@@ -205,6 +220,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       });
 
       setIsTargetedReview(false);
+      setIsPlacementExam(false);
       setReviewHeadline('');
       setTopicId(targetTopic);
       setMode(targetMode);
@@ -242,6 +258,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     });
 
     setIsTargetedReview(true);
+    setIsPlacementExam(false);
     setReviewHeadline(plan.headline);
     setTopicId(plan.primaryTopicId);
     setMode(plan.questions[0]?.mode ?? 'quiz');
@@ -260,6 +277,53 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     }
   }, [clearAudioTimers, masteryMap, profile, resetQuestionUiState, sessions, triggerPromptAudio]);
 
+  const startPlacementExam = useCallback(
+    (targetTopicId: TopicId) => {
+      clearAudioTimers();
+      audioEngine.stopAll();
+      setIsPlayingAudio(false);
+      isSubmittingRef.current = false;
+      setIsSaving(false);
+
+      const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+      const plan = generatePlacementExamSequence(
+        targetTopicId,
+        seed,
+        masteryMap[targetTopicId]?.recentHashes ?? [],
+      );
+
+      setIsPlacementExam(true);
+      setIsTargetedReview(false);
+      setPlacementTarget(targetTopicId);
+      setReviewHeadline('');
+      setTopicId(plan.prerequisiteTopicId);
+      setMode('quiz');
+      setSkillLevel('intermediate');
+      setSessionSeed(seed);
+      setQuestions(plan.questions);
+      setCurrentIndex(0);
+      setAnswers([]);
+      setStreak(0);
+      setAnalytics(null);
+      resetQuestionUiState();
+      setPhase('active');
+
+      if (plan.questions[0] && plan.questions[0].mode === 'ear') {
+        autoPlayTimerRef.current = window.setTimeout(() => triggerPromptAudio(plan.questions[0]), 220);
+      }
+    },
+    [clearAudioTimers, masteryMap, resetQuestionUiState, triggerPromptAudio],
+  );
+
+  // Clamp selected difficulty level in setup mode when topic unlocks change
+  useEffect(() => {
+    if (phase !== 'setup') return;
+    const prog = progression.byTopic[topicId];
+    if (prog.unlocked && !prog.unlockedLevels.includes(skillLevel)) {
+      setSkillLevel(prog.unlockedLevels[prog.unlockedLevels.length - 1] ?? 'beginner');
+    }
+  }, [phase, progression, skillLevel, topicId]);
+
   // Sync external navigation triggers (e.g. clicking Quiz/Ear from Dashboard or Lessons)
   useEffect(() => {
     if (autoStartSignal > 0 && autoStartSignal !== lastAutoSignalRef.current) {
@@ -275,6 +339,14 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       startTargetedReview();
     }
   }, [targetedReviewSignal, startTargetedReview]);
+
+  // Sync external Placement Exam launch trigger
+  useEffect(() => {
+    if (placementExamSignal > 0 && placementExamSignal !== lastPlacementSignalRef.current) {
+      lastPlacementSignalRef.current = placementExamSignal;
+      startPlacementExam(placementTargetTopic);
+    }
+  }, [placementExamSignal, placementTargetTopic, startPlacementExam]);
 
   const isAnswered = lastScoreEarned !== null;
 
@@ -393,9 +465,12 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     isSubmittingRef.current = true;
     setIsSaving(true);
     try {
-      const result = computeSessionAnalytics(topicId, mode, skillLevel, sessionSeed, answers);
-      await onSessionComplete(result);
-      setAnalytics(result);
+      const baseResult = computeSessionAnalytics(topicId, mode, skillLevel, sessionSeed, answers);
+      const result: SessionAnalytics = isPlacementExam
+        ? { ...baseResult, isPlacementExam: true, placementTargetTopicId: placementTarget }
+        : baseResult;
+      const savedAnalytics = await onSessionComplete(result);
+      setAnalytics(savedAnalytics ?? result);
       setPhase('summary');
     } finally {
       isSubmittingRef.current = false;
@@ -405,8 +480,10 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     answers,
     clearAudioTimers,
     currentIndex,
+    isPlacementExam,
     mode,
     onSessionComplete,
+    placementTarget,
     questions,
     resetQuestionUiState,
     sessionSeed,
@@ -462,6 +539,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
   if (phase === 'setup') {
     const selectedLesson = getLessonById(topicId);
+    const selectedTopicProg = progression.byTopic[topicId];
     const recentCount = masteryMap[topicId]?.recentHashes.length ?? 0;
 
     return (
@@ -567,6 +645,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {CURRICULUM_LESSONS.map((item) => {
                 const active = item.id === topicId;
+                const itemProg = progression.byTopic[item.id];
                 return (
                   <button
                     key={item.id}
@@ -575,17 +654,34 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     className={`text-left min-h-[54px] px-4 py-3 rounded-2xl border transition-colors ${
                       active
                         ? 'border-[#5562C8] bg-[#F4F6FD] text-[#171A2B]'
-                        : 'border-[#E5E8F4] bg-white text-[#3E445D] hover:border-[#C7CEE9]'
+                        : itemProg.unlocked
+                          ? 'border-[#E5E8F4] bg-white text-[#3E445D] hover:border-[#C7CEE9]'
+                          : 'border-[#E5E8F4] bg-[#FAFBFD] text-[#6C7390] hover:border-[#C7CEE9]'
                     }`}
                   >
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-mono text-[#5562C8] font-medium">
                         {String(item.order).padStart(2, '0')}
                       </span>
-                      <span className="font-mono tabular-nums text-[#7D85A2]">
-                        {mode === 'ear'
-                          ? `${masteryMap[item.id]?.earMastery ?? 0}%`
-                          : `${masteryMap[item.id]?.quizMastery ?? 0}%`}
+                      <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[#7D85A2]">
+                        {!itemProg.unlocked ? (
+                          <>
+                            <Lock className="w-3 h-3 shrink-0" />
+                            <span className="font-sans">Bloccato</span>
+                          </>
+                        ) : (
+                          <>
+                            {itemProg.seal !== 'none' && (
+                              <Award className="w-3.5 h-3.5 text-[#B57B0A] shrink-0" />
+                            )}
+                            <span>
+                              {itemProg.seal !== 'none' ? `${SEAL_LABELS[itemProg.seal]} · ` : ''}
+                              {mode === 'ear'
+                                ? `${masteryMap[item.id]?.earMastery ?? 0}%`
+                                : `${masteryMap[item.id]?.quizMastery ?? 0}%`}
+                            </span>
+                          </>
+                        )}
                       </span>
                     </div>
                     <p className="mt-0.5 text-sm font-semibold text-[#171A2B]">{item.title}</p>
@@ -595,23 +691,33 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </div>
           </div>
 
-          {/* Skill Level */}
+          {/* Skill Level (gradual competence + speed gating inside unlocked modules) */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {LEVEL_OPTIONS.map((lv) => {
               const active = skillLevel === lv.id;
+              const levelUnlocked = selectedTopicProg.unlocked && selectedTopicProg.unlockedLevels.includes(lv.id);
+              const lockHint = selectedTopicProg.levelLockReasons[lv.id];
               return (
                 <button
                   key={lv.id}
                   type="button"
+                  disabled={!levelUnlocked}
                   onClick={() => setSkillLevel(lv.id)}
-                  className={`text-left min-h-[60px] px-4 py-3 rounded-2xl border transition-colors ${
-                    active
-                      ? 'border-[#5562C8] bg-[#F4F6FD]'
-                      : 'border-[#E5E8F4] bg-white hover:border-[#C7CEE9]'
+                  className={`text-left min-h-[64px] px-4 py-3 rounded-2xl border transition-colors ${
+                    !levelUnlocked
+                      ? 'border-[#ECEEF7] bg-[#FAFBFD] text-[#8C93AE] cursor-not-allowed'
+                      : active
+                        ? 'border-[#5562C8] bg-[#F4F6FD]'
+                        : 'border-[#E5E8F4] bg-white hover:border-[#C7CEE9]'
                   }`}
                 >
-                  <p className="text-sm font-semibold text-[#171A2B]">{lv.label}</p>
-                  <p className="text-xs text-[#555C78] mt-0.5">{lv.hint}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-[#171A2B]">{lv.label}</p>
+                    {!levelUnlocked && <Lock className="w-3.5 h-3.5 text-[#7D85A2] shrink-0" />}
+                  </div>
+                  <p className="text-xs text-[#555C78] mt-0.5 leading-snug">
+                    {levelUnlocked ? lv.hint : lockHint}
+                  </p>
                 </button>
               );
             })}
@@ -681,22 +787,35 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => startNewSession(topicId, mode, skillLevel, questionCount)}
-              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-6 rounded-xl text-white text-sm font-semibold transition-all active:scale-[0.98] whitespace-nowrap ${
-                mode === 'ear'
-                  ? 'bg-[#9E4F7E] hover:bg-[#88416B]'
-                  : 'bg-[#5562C8] hover:bg-[#4652B4]'
-              }`}
-            >
-              <Play className="w-4 h-4 shrink-0" />
-              <span>Inizia {selectedLesson.shortTitle}</span>
-            </button>
+            {selectedTopicProg.unlocked ? (
+              <button
+                type="button"
+                onClick={() => startNewSession(topicId, mode, skillLevel, questionCount)}
+                className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-6 rounded-xl text-white text-sm font-semibold transition-all active:scale-[0.98] whitespace-nowrap ${
+                  mode === 'ear'
+                    ? 'bg-[#9E4F7E] hover:bg-[#88416B]'
+                    : 'bg-[#5562C8] hover:bg-[#4652B4]'
+                }`}
+              >
+                <Play className="w-4 h-4 shrink-0" />
+                <span>Inizia {selectedLesson.shortTitle}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => startPlacementExam(topicId)}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-6 rounded-xl bg-[#171A2B] text-white text-sm font-semibold hover:bg-[#272C45] active:scale-[0.98] transition-all whitespace-nowrap"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>Esame di Sbarramento (8 dom.)</span>
+              </button>
+            )}
           </div>
 
           <p className="text-xs text-[#7D85A2]">
-            Motore anti-ripetizione attivo: {recentCount} firme recenti escluse automaticamente dalla prossima sequenza.
+            {selectedTopicProg.unlocked
+              ? `Motore anti-ripetizione attivo: ${recentCount} firme recenti escluse automaticamente dalla prossima sequenza.`
+              : selectedTopicProg.lockReason}
           </p>
         </div>
       </div>
@@ -755,6 +874,14 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#555C78]">
               <div className="flex flex-wrap items-center gap-2">
+                {isPlacementExam && (
+                  <>
+                    <span className="font-semibold text-[#5562C8]">
+                      Esame di Sbarramento → {getLessonById(placementTarget).shortTitle}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
                 {isTargetedReview && (
                   <>
                     <span className="font-semibold text-[#9E4F7E]">Ripasso Mirato</span>
@@ -1083,18 +1210,47 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#555C78]">
               <span>
-                {isTargetedReview
-                  ? `Ripasso Mirato (${reviewHeadline || '5 flashcard'})`
-                  : getLessonById(analytics.topicId).title}
+                {analytics.isPlacementExam && analytics.placementTargetTopicId
+                  ? `Esame di Sbarramento → ${getLessonById(analytics.placementTargetTopicId).title}`
+                  : isTargetedReview
+                    ? `Ripasso Mirato (${reviewHeadline || '5 flashcard'})`
+                    : getLessonById(analytics.topicId).title}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{analytics.mode === 'ear' ? 'Ear Training' : 'Quiz Teoria'}</span>
+              <span>
+                {analytics.isPlacementExam
+                  ? 'Teoria + Ear Training'
+                  : analytics.mode === 'ear'
+                    ? 'Ear Training'
+                    : 'Quiz Teoria'}
+              </span>
               <span aria-hidden="true">·</span>
               <span>Valutazione velocità: {analytics.speedTier}</span>
             </div>
             <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#171A2B]">
               Sessione completata: {analytics.totalScore.toLocaleString('it-IT')} punti
             </h1>
+            <p className="text-xs font-mono tabular-nums text-[#5562C8]">
+              {(analytics.consistencyBonusXp ?? 0) > 0
+                ? `+${analytics.consistencyBonusXp} XP bonus costanza (+${analytics.consistencyBonusPct}%) · `
+                : ''}
+              {analytics.isQualifyingStreak
+                ? 'Serie giornaliera convalidata (≥5 dom., ≥70% acc.)'
+                : 'Serie giornaliera non aggiornata: richiesti ≥5 dom. e ≥70% di accuratezza'}
+            </p>
+            {analytics.isPlacementExam && analytics.placementTargetTopicId && (
+              <div
+                className={`rounded-2xl border p-4 text-sm ${
+                  analytics.placementPassed
+                    ? 'border-[#B6E4CF] bg-[#F1FBF6] text-[#0B5B3F]'
+                    : 'border-[#EADCE5] bg-[#FDF9FB] text-[#7B2E58]'
+                }`}
+              >
+                {analytics.placementPassed
+                  ? `Esame di Sbarramento superato (${analytics.accuracyPct}% in ${(analytics.avgResponseMs / 1000).toFixed(1)}s): il modulo "${getLessonById(analytics.placementTargetTopicId).title}" è ora sbloccato.`
+                  : `Soglia sbarramento non raggiunta (${analytics.accuracyPct}% · ${(analytics.avgResponseMs / 1000).toFixed(1)}s). Servono ≥85% e ≤8.0s su "${getLessonById(analytics.topicId).shortTitle}".`}
+              </div>
+            )}
             <p className="text-sm text-[#555C78] leading-relaxed">
               {analytics.nextRecommendedAction}
             </p>
@@ -1171,6 +1327,21 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
           {/* Action Buttons */}
           <div className="pt-4 border-t border-[#EEF0FA] grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-3">
+            {analytics.isPlacementExam &&
+              analytics.placementPassed &&
+              analytics.placementTargetTopicId && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    startNewSession(analytics.placementTargetTopicId!, 'quiz', 'beginner')
+                  }
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#0F7B55] text-white text-sm font-semibold hover:bg-[#0B6445] transition-colors whitespace-nowrap"
+                >
+                  <Play className="w-4 h-4 shrink-0" />
+                  <span>Inizia {getLessonById(analytics.placementTargetTopicId).shortTitle}</span>
+                </button>
+              )}
+
             {analytics.weakConcepts.length > 0 && (
               <button
                 type="button"
@@ -1185,17 +1356,25 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             <button
               type="button"
               onClick={() =>
-                isTargetedReview
-                  ? startTargetedReview()
-                  : startNewSession(analytics.topicId, analytics.mode, analytics.skillLevel)
+                analytics.isPlacementExam && analytics.placementTargetTopicId
+                  ? startPlacementExam(analytics.placementTargetTopicId)
+                  : isTargetedReview
+                    ? startTargetedReview()
+                    : startNewSession(analytics.topicId, analytics.mode, analytics.skillLevel)
               }
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#5562C8] text-white text-sm font-semibold hover:bg-[#4652B4] transition-colors whitespace-nowrap"
             >
               <RotateCcw className="w-4 h-4 shrink-0" />
-              <span>{isTargetedReview ? 'Nuovo ripasso lampo (5)' : 'Ripeti livello (nuove domande)'}</span>
+              <span>
+                {analytics.isPlacementExam
+                  ? 'Ripeti Esame di Sbarramento'
+                  : isTargetedReview
+                    ? 'Nuovo ripasso lampo (5)'
+                    : 'Ripeti livello (nuove domande)'}
+              </span>
             </button>
 
-            {!isTargetedReview && (
+            {!isTargetedReview && !analytics.isPlacementExam && (
               <button
                 type="button"
                 onClick={() => startNewSession(analytics.topicId, oppositeMode, analytics.skillLevel)}

@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { BarChart3, BookOpen, Compass, Headphones, SlidersHorizontal } from 'lucide-react';
 import type { PracticeMode, SessionAnalytics, SkillLevel, TopicId, UserProfile } from './shared/types';
+import { computeCurriculumProgression } from './shared/learningEngine';
 import { auth, signInWithGoogle, signOutUser } from './lib/firebase';
 import {
   clearLocalSnapshotOnSignOut,
@@ -45,10 +46,22 @@ function ArmoniaApp() {
   const [practiceLevel, setPracticeLevel] = useState<SkillLevel>(store.profile.skillLevel);
   const [autoStartSignal, setAutoStartSignal] = useState<number>(0);
   const [targetedReviewSignal, setTargetedReviewSignal] = useState<number>(0);
+  const [placementTargetTopic, setPlacementTargetTopic] = useState<TopicId>('scale-maggiori');
+  const [placementExamSignal, setPlacementExamSignal] = useState<number>(0);
 
   const isOnline = useOnlineStatus();
   const storeRef = useRef(store);
   storeRef.current = store;
+
+  const progression = useMemo(
+    () =>
+      computeCurriculumProgression(
+        store.masteryMap,
+        store.sessions,
+        store.profile.currentStreak,
+      ),
+    [store.masteryMap, store.sessions, store.profile.currentStreak],
+  );
 
   // Firebase Auth listener & automatic Firestore synchronization
   useEffect(() => {
@@ -102,15 +115,37 @@ function ArmoniaApp() {
 
   const handleStartPractice = useCallback(
     (topicId: TopicId, mode: PracticeMode, level?: SkillLevel) => {
+      const topicProg = progression.byTopic[topicId];
+      if (!topicProg.unlocked) {
+        setPlacementTargetTopic(topicId);
+        setPlacementExamSignal((n) => n + 1);
+        setActiveTab('practice');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      const desiredLevel = level ?? storeRef.current.profile.skillLevel;
+      const unlockedLevels = topicProg.unlockedLevels;
+      const safeLevel = unlockedLevels.includes(desiredLevel)
+        ? desiredLevel
+        : (unlockedLevels[unlockedLevels.length - 1] ?? 'beginner');
+
       setPracticeTopic(topicId);
       setPracticeMode(mode);
-      setPracticeLevel(level ?? storeRef.current.profile.skillLevel);
+      setPracticeLevel(safeLevel);
       setAutoStartSignal((n) => n + 1);
       setActiveTab('practice');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    [],
+    [progression],
   );
+
+  const handleStartPlacementExam = useCallback((targetTopicId: TopicId) => {
+    setPlacementTargetTopic(targetTopicId);
+    setPlacementExamSignal((n) => n + 1);
+    setActiveTab('practice');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   const handleStartTargetedReview = useCallback(() => {
     setTargetedReviewSignal((n) => n + 1);
@@ -127,6 +162,7 @@ function ArmoniaApp() {
   const handleSessionComplete = useCallback(async (analytics: SessionAnalytics) => {
     const updated = await recordCompletedSession(storeRef.current, analytics);
     setStore(updated);
+    return updated.enrichedAnalytics;
   }, []);
 
   const handleSaveProfile = useCallback(
@@ -261,7 +297,9 @@ function ArmoniaApp() {
             profile={store.profile}
             masteryMap={store.masteryMap}
             sessions={store.sessions}
+            progression={progression}
             onStartPractice={handleStartPractice}
+            onStartPlacementExam={handleStartPlacementExam}
             onStartTargetedReview={handleStartTargetedReview}
             onOpenLesson={handleOpenLesson}
           />
@@ -270,8 +308,10 @@ function ArmoniaApp() {
         {activeTab === 'lessons' && (
           <LessonsView
             selectedTopicId={selectedLessonTopic}
+            progression={progression}
             onSelectTopic={setSelectedLessonTopic}
             onStartPractice={handleStartPractice}
+            onStartPlacementExam={handleStartPlacementExam}
           />
         )}
 
@@ -283,8 +323,11 @@ function ArmoniaApp() {
             initialLevel={practiceLevel}
             autoStartSignal={autoStartSignal}
             targetedReviewSignal={targetedReviewSignal}
+            placementTargetTopic={placementTargetTopic}
+            placementExamSignal={placementExamSignal}
             masteryMap={store.masteryMap}
             sessions={store.sessions}
+            progression={progression}
             onSessionComplete={handleSessionComplete}
             onReturnDashboard={() => setActiveTab('dashboard')}
           />
@@ -294,7 +337,9 @@ function ArmoniaApp() {
           <ProgressView
             masteryMap={store.masteryMap}
             sessions={store.sessions}
+            progression={progression}
             onStartPractice={handleStartPractice}
+            onStartPlacementExam={handleStartPlacementExam}
           />
         )}
 

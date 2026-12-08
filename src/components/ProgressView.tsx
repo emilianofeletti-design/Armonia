@@ -1,36 +1,96 @@
 import React from 'react';
+import { Award, Lock, ShieldCheck } from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
-import type { PracticeMode, PracticeSessionRecord, TopicId, TopicMastery } from '../shared/types';
+import { SEAL_LABELS } from '../shared/learningEngine';
+import type {
+  CurriculumProgressionSnapshot,
+  MasterySeal,
+  PracticeMode,
+  PracticeSessionRecord,
+  TopicId,
+  TopicMastery,
+} from '../shared/types';
 
 interface ProgressViewProps {
   masteryMap: Partial<Record<TopicId, TopicMastery>>;
   sessions: PracticeSessionRecord[];
+  progression: CurriculumProgressionSnapshot;
   onStartPractice: (topicId: TopicId, mode: PracticeMode) => void;
+  onStartPlacementExam: (targetTopicId: TopicId) => void;
 }
+
+const SEAL_TEXT_STYLE: Record<MasterySeal, string> = {
+  none: 'text-[#7D85A2]',
+  bronze: 'text-[#9A5B25] font-semibold',
+  silver: 'text-[#4E5D78] font-semibold',
+  gold: 'text-[#B57B0A] font-semibold',
+};
 
 export const ProgressView: React.FC<ProgressViewProps> = ({
   masteryMap,
   sessions,
+  progression,
   onStartPractice,
+  onStartPlacementExam,
 }) => {
   const recentChartSessions = [...sessions].slice(0, 12).reverse();
+  const { rank } = progression;
 
   return (
     <div className="space-y-8">
       <div>
         <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#171A2B]">
-          Monitoraggio Progressi
+          Monitoraggio Progressi e Sigilli
         </h1>
         <p className="mt-1 text-sm text-[#555C78]">
-          Analisi della padronanza su teoria ed ear training, velocità di risposta e pianificazione del ripasso spaziato.
+          Sblocchi, Sigilli di Maestria (Bronzo, Argento, Oro), velocità di risposta e pianificazione del ripasso spaziato.
         </p>
       </div>
 
-      {/* Mastery Matrix across all 6 Topics */}
+      {/* Rank & Seals Summary */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
+          <p className="text-xs font-medium text-[#555C78]">Grado attuale</p>
+          <p className="mt-1 font-display text-xl sm:text-2xl font-semibold text-[#171A2B]">
+            {rank.rankTitle}
+          </p>
+          <p className="mt-1 text-xs text-[#7D85A2]">
+            {rank.nextRankThresholdLabel ?? 'Grado massimo raggiunto'}
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
+          <p className="text-xs font-medium text-[#555C78]">Moduli sbloccati</p>
+          <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#5562C8]">
+            {rank.unlockedModulesCount}/{rank.totalModulesCount}
+          </p>
+          <p className="mt-1 text-xs text-[#7D85A2]">Teoria ≥75% + Ear ≥70%</p>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
+          <p className="text-xs font-medium text-[#555C78]">Sigilli conseguiti</p>
+          <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#B57B0A]">
+            {rank.goldCount} Oro · {rank.silverOrBetterCount} Arg+
+          </p>
+          <p className="mt-1 text-xs text-[#7D85A2] font-mono tabular-nums">
+            {rank.bronzeOrBetterCount} totali su {rank.totalModulesCount}
+          </p>
+        </div>
+
+        <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
+          <p className="text-xs font-medium text-[#555C78]">Bonus Costanza</p>
+          <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#9E4F7E]">
+            +{rank.consistencyBonusPct}% XP
+          </p>
+          <p className="mt-1 text-xs text-[#7D85A2]">Attivo solo con acc. ≥80%</p>
+        </div>
+      </section>
+
+      {/* Mastery Matrix across all 12 Topics */}
       <section className="rounded-3xl bg-white border border-[#E5E8F4] overflow-hidden">
         <div className="px-6 py-5 border-b border-[#EEF0FA]">
           <h2 className="font-display text-lg font-semibold text-[#171A2B]">
-            Padronanza per argomento
+            Padronanza e Sigilli per argomento
           </h2>
         </div>
 
@@ -42,7 +102,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 <th className="px-4 py-3.5 text-right">Teoria</th>
                 <th className="px-4 py-3.5 text-right">Ear Training</th>
                 <th className="px-4 py-3.5 text-right">Velocità</th>
-                <th className="px-4 py-3.5 text-right">Livello</th>
+                <th className="px-4 py-3.5 text-right">Sigillo</th>
                 <th className="px-4 py-3.5 text-right">Prossimo ripasso</th>
                 <th className="px-6 py-3.5 text-right">Azione</th>
               </tr>
@@ -50,6 +110,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <tbody className="divide-y divide-[#F0F2FA]">
               {CURRICULUM_LESSONS.map((lesson) => {
                 const m = masteryMap[lesson.id];
+                const prog = progression.byTopic[lesson.id];
                 const quizPct = m?.quizMastery ?? 0;
                 const earPct = m?.earMastery ?? 0;
                 const reviewDate = m?.nextReviewAt ? new Date(m.nextReviewAt) : null;
@@ -78,20 +139,41 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     <td className="px-4 py-4 text-right font-mono tabular-nums text-[#555C78]">
                       {m && m.avgResponseMs > 0 ? `${(m.avgResponseMs / 1000).toFixed(1)}s` : '—'}
                     </td>
-                    <td className="px-4 py-4 text-right font-mono tabular-nums text-[#555C78]">
-                      L{m?.currentLevel ?? 1}/3
+                    <td className="px-4 py-4 text-right text-xs whitespace-nowrap">
+                      {!prog.unlocked ? (
+                        <span className="inline-flex items-center justify-end gap-1 text-[#7D85A2]">
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Bloccato</span>
+                        </span>
+                      ) : (
+                        <span className={`inline-flex items-center justify-end gap-1 ${SEAL_TEXT_STYLE[prog.seal]}`}>
+                          {prog.seal !== 'none' && <Award className="w-3.5 h-3.5" />}
+                          <span>{SEAL_LABELS[prog.seal]}</span>
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-4 text-right font-mono tabular-nums text-xs text-[#555C78]">
-                      {nextReview}
+                      {prog.unlocked ? nextReview : '—'}
                     </td>
                     <td className="px-6 py-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onStartPractice(lesson.id, quizPct > earPct + 10 ? 'ear' : 'quiz')}
-                        className="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold text-[#5562C8] hover:bg-[#F1F3FB] transition-colors whitespace-nowrap"
-                      >
-                        Allenati
-                      </button>
+                      {prog.unlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => onStartPractice(lesson.id, quizPct > earPct + 10 ? 'ear' : 'quiz')}
+                          className="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold text-[#5562C8] hover:bg-[#F1F3FB] transition-colors whitespace-nowrap"
+                        >
+                          Allenati
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onStartPlacementExam(lesson.id)}
+                          className="inline-flex items-center gap-1 min-h-[44px] px-3.5 rounded-xl text-xs font-semibold text-[#171A2B] hover:bg-[#EEF0FA] transition-colors whitespace-nowrap"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 text-[#5562C8]" />
+                          <span>Esame</span>
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

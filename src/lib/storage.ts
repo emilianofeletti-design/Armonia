@@ -20,7 +20,14 @@ import type {
   TopicMastery,
   UserProfile,
 } from '../shared/types';
-import { toLocalIsoDate, updateTopicMasteryAfterSession } from '../shared/learningEngine';
+import {
+  applyPlacementExamPass,
+  computeConsistencyBonus,
+  isPlacementExamPassed,
+  isQualifyingStreakSession,
+  toLocalIsoDate,
+  updateTopicMasteryAfterSession,
+} from '../shared/learningEngine';
 import { OperationType, auth, db, handleFirestoreError } from './firebase';
 
 const LOCAL_PROFILE_KEY = 'armonia_profile_v1';
@@ -66,7 +73,7 @@ function safeParse<T>(raw: string | null, fallback: T): T {
 function sanitizeFocusTopics(topics: unknown): TopicId[] {
   if (!Array.isArray(topics)) return ['notazione', 'scala-cromatica', 'scale-maggiori'];
   const valid = new Set(TOPIC_ORDER);
-  const cleaned = Array.from(new Set(topics.filter((t): t is TopicId => typeof t === 'string' && valid.has(t as TopicId)))).slice(0, 10);
+  const cleaned = Array.from(new Set(topics.filter((t): t is TopicId => typeof t === 'string' && valid.has(t as TopicId)))).slice(0, 12);
   return cleaned.length > 0 ? cleaned : ['notazione'];
 }
 
@@ -457,27 +464,62 @@ interface PendingSyncItem {
 export async function recordCompletedSession(
   current: LocalStoreSnapshot,
   analytics: SessionAnalytics,
-): Promise<LocalStoreSnapshot> {
+): Promise<LocalStoreSnapshot & { enrichedAnalytics: SessionAnalytics }> {
   const user = auth?.currentUser;
   const effectiveUid = user?.uid ?? current.profile.uid;
   const sessionId = `sess_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
 
-  const nextMastery = updateTopicMasteryAfterSession(
-    current.masteryMap[analytics.topicId],
-    effectiveUid,
-    analytics,
+  // Anti-farming streak check: only sessions with >= 5 questions AND >= 70% accuracy advance daily streak
+  const qualifyingStreak = isQualifyingStreakSession(analytics);
+  const streakInfo = qualifyingStreak
+    ? computeUpdatedStreak(
+        current.profile.lastPracticeDate,
+        current.profile.currentStreak,
+        current.profile.longestStreak,
+      )
+    : {
+        currentStreak: current.profile.currentStreak,
+        longestStreak: current.profile.longestStreak,
+        lastPracticeDate: current.profile.lastPracticeDate,
+      };
+
+  // Consistency XP bonus (+5%/day up to +25%) only applies if accuracy >= 80%; never alters mastery %
+  const consistency = computeConsistencyBonus(
+    streakInfo.currentStreak,
+    analytics.accuracyPct,
+    analytics.totalScore,
+    analytics.totalQuestions,
   );
 
-  const streakInfo = computeUpdatedStreak(
-    current.profile.lastPracticeDate,
-    current.profile.currentStreak,
-    current.profile.longestStreak,
-  );
+  const placementPassed = analytics.isPlacementExam ? isPlacementExamPassed(analytics) : undefined;
+  const enrichedAnalytics: SessionAnalytics = {
+    ...analytics,
+    totalScore: Math.min(100000, analytics.totalScore + consistency.bonusXp),
+    consistencyBonusXp: consistency.bonusXp,
+    consistencyMultiplier: consistency.multiplier,
+    consistencyBonusPct: consistency.bonusPct,
+    isQualifyingStreak: qualifyingStreak,
+    placementPassed,
+  };
+
+  const nextMastery =
+    enrichedAnalytics.isPlacementExam && enrichedAnalytics.placementPassed
+      ? applyPlacementExamPass(
+          current.masteryMap[enrichedAnalytics.topicId],
+          effectiveUid,
+          enrichedAnalytics.topicId,
+          enrichedAnalytics,
+        )
+      : updateTopicMasteryAfterSession(
+          current.masteryMap[enrichedAnalytics.topicId],
+          effectiveUid,
+          enrichedAnalytics,
+        );
 
   const nextProfile: UserProfile = {
     ...current.profile,
     uid: effectiveUid,
-    totalXp: Math.min(10000000, current.profile.totalXp + analytics.totalScore),
+    totalXp: Math.min(10000000, current.profile.totalXp + enrichedAnalytics.totalScore),
     currentStreak: streakInfo.currentStreak,
     longestStreak: streakInfo.longestStreak,
     lastPracticeDate: streakInfo.lastPracticeDate,
@@ -486,36 +528,43 @@ export async function recordCompletedSession(
   const sessionRecord: PracticeSessionRecord = {
     id: sessionId,
     userId: effectiveUid,
-    topicId: analytics.topicId,
-    mode: analytics.mode,
-    skillLevel: analytics.skillLevel,
-    totalQuestions: analytics.totalQuestions,
-    correctCount: analytics.correctCount,
-    accuracyPct: analytics.accuracyPct,
-    avgResponseMs: analytics.avgResponseMs,
-    totalScore: analytics.totalScore,
-    speedBonusTotal: analytics.speedBonusTotal,
-    maxStreak: analytics.maxStreak,
-    seed: analytics.seed,
-    weakConcepts: analytics.weakConcepts.slice(0, 15),
+    topicId: enrichedAnalytics.topicId,
+    mode: enrichedAnalytics.mode,
+    skillLevel: enrichedAnalytics.skillLevel,
+    totalQuestions: enrichedAnalytics.totalQuestions,
+    correctCount: enrichedAnalytics.correctCount,
+    accuracyPct: enrichedAnalytics.accuracyPct,
+    avgResponseMs: enrichedAnalytics.avgResponseMs,
+    totalScore: enrichedAnalytics.totalScore,
+    speedBonusTotal: enrichedAnalytics.speedBonusTotal,
+    maxStreak: enrichedAnalytics.maxStreak,
+    seed: enrichedAnalytics.seed,
+    weakConcepts: enrichedAnalytics.weakConcepts.slice(0, 15),
     completedAt: new Date().toISOString(),
   };
 
   const nextMasteryMap: Partial<Record<TopicId, TopicMastery>> = {
     ...current.masteryMap,
-    [analytics.topicId]: nextMastery,
+    [enrichedAnalytics.topicId]: nextMastery,
   };
   const nextSessions = [sessionRecord, ...current.sessions].slice(0, 80);
   saveLocalSnapshot(nextProfile, nextMasteryMap, nextSessions);
 
   if (user && db && navigator.onLine) {
     try {
-      await writeSessionBundleToFirestore(user.uid, sessionId, analytics, nextMastery, nextProfile);
+      await writeSessionBundleToFirestore(
+        user.uid,
+        sessionId,
+        enrichedAnalytics,
+        nextMastery,
+        nextProfile,
+      );
       return {
         profile: nextProfile,
         masteryMap: nextMasteryMap,
         sessions: nextSessions,
         pendingSyncCount: current.pendingSyncCount,
+        enrichedAnalytics,
       };
     } catch (error) {
       if (isFirestorePermissionError(error)) {
@@ -527,7 +576,9 @@ export async function recordCompletedSession(
 
   // Queue for offline sync when connectivity returns
   const queue = safeParse<PendingSyncItem[]>(localStorage.getItem(LOCAL_SYNC_QUEUE_KEY), []);
-  const nextQueue = Array.isArray(queue) ? [...queue, { sessionId, analytics, mastery: nextMastery }].slice(-30) : [];
+  const nextQueue = Array.isArray(queue)
+    ? [...queue, { sessionId, analytics: enrichedAnalytics, mastery: nextMastery }].slice(-30)
+    : [];
   localStorage.setItem(LOCAL_SYNC_QUEUE_KEY, JSON.stringify(nextQueue));
 
   return {
@@ -535,6 +586,7 @@ export async function recordCompletedSession(
     masteryMap: nextMasteryMap,
     sessions: nextSessions,
     pendingSyncCount: nextQueue.length,
+    enrichedAnalytics,
   };
 }
 

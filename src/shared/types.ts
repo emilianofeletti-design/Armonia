@@ -85,6 +85,46 @@ export interface AnswerRecord {
   totalPoints: number;
 }
 
+export type MasterySeal = 'none' | 'bronze' | 'silver' | 'gold';
+
+export interface ConsistencyBonusSummary {
+  qualifiedForStreak: boolean;
+  eligibleForBonus: boolean;
+  multiplier: number;
+  bonusPct: number;
+  bonusXp: number;
+}
+
+export interface TopicProgressionState {
+  topicId: TopicId;
+  order: number;
+  unlocked: boolean;
+  unlockedLevels: SkillLevel[];
+  prerequisiteTopicId: TopicId | null;
+  lockReason: string;
+  levelLockReasons: Record<SkillLevel, string>;
+  seal: MasterySeal;
+  canTakePlacementExam: boolean;
+}
+
+export interface MusicianRankSummary {
+  rankTitle: string;
+  nextRankTitle: string | null;
+  nextRankThresholdLabel: string | null;
+  unlockedModulesCount: number;
+  totalModulesCount: number;
+  bronzeOrBetterCount: number;
+  silverOrBetterCount: number;
+  goldCount: number;
+  consistencyBonusPct: number;
+  maxConsistencyBonusPct: number;
+}
+
+export interface CurriculumProgressionSnapshot {
+  byTopic: Record<TopicId, TopicProgressionState>;
+  rank: MusicianRankSummary;
+}
+
 export interface SessionAnalytics {
   topicId: TopicId;
   mode: PracticeMode;
@@ -103,6 +143,13 @@ export interface SessionAnalytics {
   strongConcepts: string[];
   nextRecommendedAction: string;
   answers: AnswerRecord[];
+  isPlacementExam?: boolean;
+  placementTargetTopicId?: TopicId;
+  placementPassed?: boolean;
+  consistencyBonusXp?: number;
+  consistencyMultiplier?: number;
+  consistencyBonusPct?: number;
+  isQualifyingStreak?: boolean;
 }
 
 export interface LessonSection {
