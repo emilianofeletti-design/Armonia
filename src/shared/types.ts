@@ -174,3 +174,21 @@ export interface StudyRecommendation {
   priorityScore: number;
   dueForReview: boolean;
 }
+
+export type FeedbackCategory = 'bug' | 'suggestion';
+export type FeedbackStatus = 'open' | 'reviewed' | 'resolved';
+
+export interface DeveloperFeedbackRecord {
+  id: string;
+  userId: string;
+  authorName: string;
+  category: FeedbackCategory;
+  area: string;
+  title: string;
+  message: string;
+  appContext: string;
+  status: FeedbackStatus;
+  createdAt: string;
+  syncStatus: 'synced' | 'pending-local';
+}
+

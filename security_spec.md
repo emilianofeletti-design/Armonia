@@ -4,7 +4,8 @@
 1. A `UserProfile` document at `/users/{userId}` can only be read, created, updated, or deleted by the verified authenticated user whose `request.auth.uid == userId` and `request.auth.token.email_verified == true`.
 2. `TopicMastery` documents at `/users/{userId}/topicMastery/{topicId}` require the parent `/users/{userId}` document to exist (Master Gate), require `userId == request.auth.uid`, and strictly bound `recentHashes` to at most 40 entries.
 3. `PracticeSession` documents at `/users/{userId}/sessions/{sessionId}` are immutable after creation (no `update` allowed), require parent `/users/{userId}` existence, and require `completedAt == request.time`.
-4. All string fields enforce `.size()` bounds; all IDs match `^[a-zA-Z0-9_\-]+$`; all timestamps equal `request.time`; no shadow fields are permitted (`hasOnly`).
+4. `DeveloperFeedback` documents at `/feedback/{feedbackId}` can only be created by verified authenticated users with `userId == request.auth.uid`, `status == 'open'`, and `createdAt == request.time`; only the author or verified developer admin (`emiliano.feletti@gmail.com`) can read them, and only the verified developer admin can update `status`.
+5. All string fields enforce `.size()` bounds; all IDs match `^[a-zA-Z0-9_\-]+$`; all timestamps equal `request.time`; no shadow fields are permitted (`hasOnly`).
 
 ## 2. The Dirty Dozen Payloads (All Must Return PERMISSION_DENIED)
 1. **Cross-User Profile Read**: User B attempts `get` on `/users/userA`.
@@ -18,4 +19,5 @@
 9. **Array Resource Exhaustion**: User A writes 100 strings to `recentHashes` (limit 40).
 10. **Value Poisoning on Whitelisted Key**: User A updates `skillLevel` to `"hacker"` or a 1MB string.
 11. **Immutable Session Mutation**: User A attempts `update` on an existing `/users/userA/sessions/{sessionId}` to inflate `totalScore`.
-12. **Blanket Collection Scrape**: User A attempts `list` on `/users` or `/users/userB/sessions`.
+12. **Blanket Collection Scrape**: User A attempts `list` on `/users`, `/users/userB/sessions`, or `/feedback` without matching ownership or verified admin role.
+13. **Feedback Admin Status Hijack**: Non-admin User A creates feedback with `status: "resolved"` or updates `status` on `/feedback/{id}`.

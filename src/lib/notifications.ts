@@ -31,14 +31,16 @@ export async function sendPracticeReminderNotification(
     return { delivered: false, reason: 'Consenti prima le notifiche dal pulsante qui sopra.' };
   }
 
+  const iconUrl = new URL('pwa-192x192.png', new URL(import.meta.env.BASE_URL || './', window.location.href)).href;
+
   try {
     if ('serviceWorker' in navigator) {
       const reg = await navigator.serviceWorker.getRegistration();
       if (reg) {
         await reg.showNotification(title, {
           body,
-          icon: '/pwa-192x192.png',
-          badge: '/pwa-192x192.png',
+          icon: iconUrl,
+          badge: iconUrl,
           tag: 'armonia-daily-reminder',
         });
         return { delivered: true };
@@ -46,7 +48,7 @@ export async function sendPracticeReminderNotification(
     }
     new Notification(title, {
       body,
-      icon: '/pwa-192x192.png',
+      icon: iconUrl,
       tag: 'armonia-daily-reminder',
     });
     return { delivered: true };

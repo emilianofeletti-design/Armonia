@@ -121,4 +121,21 @@ export const DIRTY_DOZEN_CASES: SecurityTestCase[] = [
     auth: { uid: 'userA', email_verified: true },
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 'DD-13',
+    name: 'Feedback Cross-User Read Attempt',
+    path: '/feedback/fb_1',
+    operation: 'get',
+    auth: { uid: 'userB', email_verified: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 'DD-14',
+    name: 'Feedback Status Tampering by Non-Admin',
+    path: '/feedback/fb_1',
+    operation: 'update',
+    auth: { uid: 'userA', email_verified: true },
+    payload: { status: 'resolved' },
+    expected: 'PERMISSION_DENIED',
+  },
 ];

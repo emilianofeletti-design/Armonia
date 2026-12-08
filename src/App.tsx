@@ -13,6 +13,7 @@ import {
   type LocalStoreSnapshot,
 } from './lib/storage';
 import { startDailyReminderWatcher } from './lib/notifications';
+import { flushPendingFeedback } from './lib/feedbackStorage';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
@@ -67,6 +68,7 @@ function ArmoniaApp() {
             );
             setStore(refreshed);
           }
+          await flushPendingFeedback();
         } catch (err) {
           console.error('Sync warning:', err);
         }
@@ -75,9 +77,11 @@ function ArmoniaApp() {
     return unsubscribe;
   }, []);
 
-  // Flush queued offline sessions when browser returns online
+  // Flush queued offline sessions and pending feedback when browser returns online
   useEffect(() => {
-    if (!isOnline || !firebaseUser || store.pendingSyncCount === 0) return;
+    if (!isOnline || !firebaseUser) return;
+    void flushPendingFeedback();
+    if (store.pendingSyncCount === 0) return;
     void flushOfflineSyncQueue(store.profile).then((count) => {
       if (count > 0) {
         setStore((prev) => ({ ...prev, pendingSyncCount: 0 }));
@@ -300,14 +304,28 @@ function ArmoniaApp() {
       <footer className="hidden md:block border-t border-[#E5E8F4] bg-white">
         <div className="max-w-6xl mx-auto px-6 py-5 flex items-center justify-between text-xs text-[#7D85A2]">
           <span>Armonia · Progetto gratuito e open source per lo studio della teoria musicale</span>
-          <a
-            href="/api/v1/openapi.json"
-            target="_blank"
-            rel="noreferrer"
-            className="hover:text-[#5562C8] transition-colors"
-          >
-            Documentazione API OpenAPI 3.0
-          </a>
+          <div className="flex items-center gap-5">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('settings');
+                window.setTimeout(() => {
+                  document.getElementById('feedback-box')?.scrollIntoView({ behavior: 'smooth' });
+                }, 60);
+              }}
+              className="hover:text-[#5562C8] transition-colors"
+            >
+              Segnala bug o consiglio
+            </button>
+            <a
+              href="/api/v1/openapi.json"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[#5562C8] transition-colors"
+            >
+              Documentazione API OpenAPI 3.0
+            </a>
+          </div>
         </div>
       </footer>
 

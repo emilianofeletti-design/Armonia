@@ -15,6 +15,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isDeveloperAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'emiliano.feletti@gmail.com';
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -213,6 +217,43 @@ service cloud.firestore {
         && data.completedAt is timestamp;
     }
 
+    function isValidDeveloperFeedback(data) {
+      return data.keys().hasAll([
+          'userId',
+          'authorName',
+          'category',
+          'area',
+          'title',
+          'message',
+          'appContext',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'authorName',
+          'category',
+          'area',
+          'title',
+          'message',
+          'appContext',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.category is string && data.category in ['bug', 'suggestion']
+        && data.area is string && data.area.size() >= 1 && data.area.size() <= 64
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 2000
+        && data.appContext is string && data.appContext.size() <= 300
+        && data.status is string && data.status in ['open', 'reviewed', 'resolved']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Collection: /users/{userId}
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -310,6 +351,38 @@ service cloud.firestore {
 
         allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(sessionId);
       }
+    }
+
+    // Collection: /feedback/{feedbackId}
+    match /feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId)
+        && ((isSignedIn() && existing().userId == request.auth.uid) || isDeveloperAdmin());
+      allow list: if (isSignedIn() && resource.data.userId == request.auth.uid) || isDeveloperAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(feedbackId)
+        && isValidDeveloperFeedback(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isDeveloperAdmin()
+        && isValidId(feedbackId)
+        && isValidDeveloperFeedback(incoming())
+        && incoming().userId == existing().userId
+        && incoming().authorName == existing().authorName
+        && incoming().category == existing().category
+        && incoming().area == existing().area
+        && incoming().title == existing().title
+        && incoming().message == existing().message
+        && incoming().appContext == existing().appContext
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(feedbackId)
+        && ((isVerifiedUser() && existing().userId == request.auth.uid) || isDeveloperAdmin());
     }
   }
 }

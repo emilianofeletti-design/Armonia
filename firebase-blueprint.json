@@ -241,6 +241,70 @@
         "weakConcepts",
         "completedAt"
       ]
+    },
+    "DeveloperFeedback": {
+      "title": "DeveloperFeedback",
+      "description": "User-submitted bug report or feature suggestion routed to the developer.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "enum": ["bug", "suggestion"]
+        },
+        "area": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "appContext": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "reviewed", "resolved"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "authorName",
+        "category",
+        "area",
+        "title",
+        "message",
+        "appContext",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -255,6 +319,10 @@
     "/users/{userId}/sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/PracticeSession" },
       "description": "Immutable completed quiz and ear training sessions for analytics."
+    },
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/DeveloperFeedback" },
+      "description": "Bug reports and developer suggestions readable by author and verified developer admin."
     }
   }
 }

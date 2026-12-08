@@ -10,6 +10,7 @@ import {
   type NotificationPermissionState,
 } from '../lib/notifications';
 import { PWAInstallButton } from './PWAControls';
+import { FeedbackBox } from './FeedbackBox';
 
 interface SettingsAndApiViewProps {
   profile: UserProfile;
@@ -223,10 +224,10 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
     <div className="space-y-8">
       <div>
         <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#171A2B]">
-          Piano di Studio, Notifiche e API
+          Piano di Studio, Notifiche e Supporto
         </h1>
         <p className="mt-1 text-sm text-[#555C78]">
-          Personalizza il programma in base al tuo livello, imposta il promemoria quotidiano e consulta la documentazione REST API open source.
+          Personalizza il programma in base al tuo livello, imposta il promemoria quotidiano, segnala bug o consigli allo sviluppatore e consulta la documentazione REST API.
         </p>
       </div>
 
@@ -561,6 +562,11 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
           </section>
         </div>
       </div>
+
+      <FeedbackBox
+        firebaseUser={firebaseUser}
+        authorName={displayName || profile.displayName}
+      />
     </div>
   );
 };

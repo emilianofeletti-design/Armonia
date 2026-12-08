@@ -761,18 +761,28 @@ async function main() {
     assert.ok(html.includes('apple-touch-icon.png'));
   });
 
-  await runTest('PWA Web App Manifest serves valid JSON with required icons & standalone', async () => {
+  await runTest('PWA Web App Manifest serves valid JSON with subpath-safe id, scope, start_url & icons', async () => {
     const r = await fetch('http://localhost:3000/manifest.webmanifest');
     assert.equal(r.status, 200);
     const m = (await r.json()) as {
       id: string;
+      start_url: string;
+      scope: string;
       short_name: string;
       display: string;
-      icons: { sizes: string; purpose: string }[];
+      icons: { src: string; sizes: string; purpose: string }[];
     };
-    assert.equal(m.id, '/');
+    assert.equal(m.id, './');
+    assert.equal(m.start_url, './');
+    assert.equal(m.scope, './');
+    const ghSubpath = 'https://user.github.io/armonia/manifest.webmanifest';
+    assert.equal(new URL(m.id, ghSubpath).href, 'https://user.github.io/armonia/');
+    assert.equal(new URL(m.start_url, ghSubpath).href, 'https://user.github.io/armonia/');
+    assert.equal(new URL(m.scope, ghSubpath).href, 'https://user.github.io/armonia/');
     assert.ok(m.short_name.length <= 12);
     assert.equal(m.display, 'standalone');
+    assert.ok(m.icons.every((i) => !i.src.startsWith('/')));
+    assert.ok(m.icons.every((i) => new URL(i.src, ghSubpath).pathname.startsWith('/armonia/')));
     assert.ok(m.icons.some((i) => i.sizes === '192x192' && i.purpose === 'any'));
     assert.ok(m.icons.some((i) => i.sizes === '512x512' && i.purpose === 'any'));
     assert.ok(m.icons.some((i) => i.sizes === '512x512' && i.purpose === 'maskable'));
