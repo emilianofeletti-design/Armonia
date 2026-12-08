@@ -5,12 +5,15 @@ import {
   BookOpen,
   Headphones,
   Lock,
+  Music2,
   Play,
   ShieldCheck,
   Sparkles,
   Zap,
 } from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
+import { SOLFEGGIO_MODULES } from '../shared/solfeggioEngine';
+import type { SolfeggioModuleId, SolfeggioModuleMastery } from '../shared/solfeggioTypes';
 import {
   SEAL_LABELS,
   buildDailyStudyRecommendations,
@@ -33,10 +36,12 @@ interface DashboardViewProps {
   masteryMap: Partial<Record<TopicId, TopicMastery>>;
   sessions: PracticeSessionRecord[];
   progression: CurriculumProgressionSnapshot;
+  solfeggioMasteryMap?: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>;
   onStartPractice: (topicId: TopicId, mode: PracticeMode, level?: SkillLevel) => void;
   onStartPlacementExam: (targetTopicId: TopicId) => void;
   onStartTargetedReview: () => void;
   onOpenLesson: (topicId: TopicId) => void;
+  onOpenSolfeggio?: () => void;
 }
 
 const LEVEL_LABELS: Record<SkillLevel, string> = {
@@ -57,11 +62,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   masteryMap,
   sessions,
   progression,
+  solfeggioMasteryMap = {},
   onStartPractice,
   onStartPlacementExam,
   onStartTargetedReview,
   onOpenLesson,
+  onOpenSolfeggio,
 }) => {
+  const solfeggioCompletedCount = Object.values(solfeggioMasteryMap).filter(
+    (m) => m && m.seal !== 'none',
+  ).length;
   const recommendations = buildDailyStudyRecommendations(profile, masteryMap);
   const topRec =
     recommendations.find((r) => progression.byTopic[r.topicId].unlocked) ?? recommendations[0];
@@ -253,6 +263,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <span>Avvia ripasso lampo (5)</span>
         </button>
       </section>
+
+      {/* Corso di Solfeggio Ritmico & Melodico Quick Strip */}
+      {onOpenSolfeggio && (
+        <section className="rounded-2xl bg-white border border-[#DCE0F2] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#5562C8]">
+              <Music2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Corso di Solfeggio · Ritmico & Melodico</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums text-[#555C78]">
+                {solfeggioCompletedCount}/{SOLFEGGIO_MODULES.length} sigilli
+              </span>
+            </div>
+            <h2 className="font-display text-lg font-semibold text-[#171A2B]">
+              Lettura a prima vista con spartito live e microfono
+            </h2>
+            <p className="text-xs sm:text-sm text-[#555C78]">
+              Esercitati su pulsazioni, suddivisioni, 3/4, 6/8 e melodie in chiave di violino con valutazione deterministica in millisecondi.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSolfeggio}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[48px] px-5 rounded-xl bg-[#5562C8] text-white text-sm font-semibold hover:bg-[#4652B4] active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+          >
+            <Music2 className="w-4 h-4 shrink-0" />
+            <span>Apri Solfeggio</span>
+          </button>
+        </section>
+      )}
 
       {/* 12-Topic Interactive Curriculum Roadmap */}
       <section className="space-y-4">

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import * as alphaTab from '@coderline/alphatab';
 import {
   CHORD_PROGRESSIONS,
   CHROMATIC_NOTES,
@@ -34,6 +35,14 @@ import {
   toLocalIsoDate,
   updateTopicMasteryAfterSession,
 } from '../src/shared/learningEngine.ts';
+import {
+  SOLFEGGIO_MODULES,
+  computeSolfeggioProgression,
+  evaluateSolfeggioPerformance,
+  generateSolfeggioExercise,
+} from '../src/shared/solfeggioEngine.ts';
+import { detectPitchYin } from '../src/engine/solfeggioAudioEngine.ts';
+import type { CapturedPerformanceEvent } from '../src/shared/solfeggioTypes.ts';
 import type {
   AnswerRecord,
   PracticeMode,
@@ -773,7 +782,7 @@ async function main() {
     const r = await fetch('http://localhost:3000/');
     assert.equal(r.status, 200);
     const html = await r.text();
-    assert.ok(html.includes('Armonia'));
+    assert.ok(html.includes('Accordo'));
     assert.ok(html.includes('apple-touch-icon.png'));
   });
 
@@ -1940,6 +1949,223 @@ async function main() {
     });
     const afterProg = computeCurriculumProgression({ 'scala-cromatica': promoted }, [], 1);
     assert.equal(afterProg.byTopic['scale-maggiori'].unlocked, true);
+  });
+
+  // =========================================================================
+  // PART 10: Solfeggio AlphaTex Parity, YIN DSP Pitch & Deterministic Grading
+  // =========================================================================
+  for (const mod of SOLFEGGIO_MODULES) {
+    await runTest(`Solfeggio AlphaTex & zero-drift parity [${mod.id}]`, () => {
+      for (let s = 1; s <= 10; s++) {
+        const ex = generateSolfeggioExercise({ moduleId: mod.id, seed: s * 131 + mod.order });
+        assert.ok(ex.soundedEventsCount >= 4, `Expected >=4 sounded notes in ${mod.id}`);
+        const importer = new alphaTab.importer.AlphaTexImporter();
+        importer.initFromString(ex.alphaTex, new alphaTab.Settings());
+        const score = importer.readScore();
+        assert.equal(score.masterBars.length, ex.barsCount);
+        const parsedBeats = score.tracks[0].staves[0].bars.flatMap((b) => b.voices[0].beats);
+        assert.equal(parsedBeats.length, ex.events.length);
+        for (let i = 0; i < parsedBeats.length; i++) {
+          assert.equal(parsedBeats[i].absolutePlaybackStart, ex.events[i].startTick);
+          assert.equal(parsedBeats[i].isRest, ex.events[i].isRest);
+        }
+      }
+    });
+  }
+
+  await runTest('YIN pitch detector accurately identifies synthetic PCM sine waves and rejects silence', () => {
+    const sampleRate = 48000;
+    const makeSine = (hz: number, len = 2048): Float32Array => {
+      const buf = new Float32Array(len);
+      for (let i = 0; i < len; i++) {
+        buf[i] = 0.45 * Math.sin((2 * Math.PI * hz * i) / sampleRate);
+      }
+      return buf;
+    };
+
+    const silence = new Float32Array(2048);
+    assert.equal(detectPitchYin(silence, sampleRate), null);
+
+    const cases: { hz: number; expectedMidi: number }[] = [
+      { hz: 261.63, expectedMidi: 60 }, // C4
+      { hz: 329.63, expectedMidi: 64 }, // E4
+      { hz: 369.99, expectedMidi: 66 }, // F#4
+      { hz: 440.0, expectedMidi: 69 },  // A4
+      { hz: 493.88, expectedMidi: 71 }, // B4
+    ];
+
+    for (const c of cases) {
+      const res = detectPitchYin(makeSine(c.hz), sampleRate);
+      assert.ok(res !== null, `YIN returned null for ${c.hz} Hz`);
+      assert.equal(res.midi, c.expectedMidi);
+      assert.ok(Math.abs(res.centsOff) <= 6, `Cents off too high (${res.centsOff}) for ${c.hz} Hz`);
+      assert.ok(res.clarity >= 0.9, `Expected high clarity for pure sine wave`);
+    }
+  });
+
+  await runTest('Solfeggio deterministic evaluation classifies perfect, early, late, missed, wrong-pitch & rest hits', () => {
+    const exR = generateSolfeggioExercise({ moduleId: 'ritmico-1', seed: 404, bpm: 60 });
+    const perfectEvents: CapturedPerformanceEvent[] = exR.events
+      .filter((e) => e.requiresOnset)
+      .map((e, idx) => ({
+        id: `p_${idx}`,
+        timestampMs: e.expectedMs + 48, // Simulate +48ms mic latency
+        source: 'mic',
+        detectedMidi: null,
+      }));
+
+    // With latencyOffsetMs = +35ms, residual error is +13ms -> perfect & Gold seal
+    const perfectEval = evaluateSolfeggioPerformance(exR, perfectEvents, {
+      inputMode: 'mic',
+      latencyOffsetMs: 35,
+    });
+    assert.equal(perfectEval.timingAccuracyPct, 100);
+    assert.equal(perfectEval.earnedSeal, 'gold');
+    assert.ok(perfectEval.meanAbsDeltaMs <= 20);
+    assert.equal(perfectEval.qualifiesForStreak, true);
+
+    // Extra hit inside a rest must penalize score cleanly
+    const restEvent = exR.events.find((e) => e.isRest);
+    if (restEvent) {
+      const withRestHit = evaluateSolfeggioPerformance(
+        exR,
+        [
+          ...perfectEvents,
+          { id: 'rest_bad', timestampMs: restEvent.expectedMs + 140, source: 'tap', detectedMidi: null },
+        ],
+        { inputMode: 'tap', latencyOffsetMs: 0 },
+      );
+      assert.ok(withRestHit.extraOnRestCount >= 1);
+      assert.ok(withRestHit.timingAccuracyPct < perfectEval.timingAccuracyPct);
+    }
+
+    // Melodic pitch check (exact vs octave-equivalent vs wrong pitch)
+    const exM = generateSolfeggioExercise({ moduleId: 'melodico-1', seed: 505, bpm: 70 });
+    const melodicOnsets = exM.events.filter((e) => e.requiresOnset);
+    const octaveEvents: CapturedPerformanceEvent[] = melodicOnsets.map((e, idx) => ({
+      id: `m_${idx}`,
+      timestampMs: e.expectedMs + 15,
+      source: 'mic',
+      detectedMidi: idx === 0 ? (e.expectedMidi ?? 60) + 12 : (idx === 1 ? (e.expectedMidi ?? 60) + 2 : e.expectedMidi),
+      centsOff: 4,
+      clarity: 0.94,
+    }));
+
+    const octaveEval = evaluateSolfeggioPerformance(exM, octaveEvents, {
+      inputMode: 'mic',
+      allowOctaveEquivalent: true,
+      latencyOffsetMs: 0,
+    });
+    assert.equal(octaveEval.wrongPitchCount, 1, 'Expected only note idx=1 (+2 semitones) marked wrong-pitch when octave-equivalent enabled');
+
+    const exactEval = evaluateSolfeggioPerformance(exM, octaveEvents, {
+      inputMode: 'mic',
+      allowOctaveEquivalent: false,
+      latencyOffsetMs: 0,
+    });
+    assert.equal(exactEval.wrongPitchCount, 2, 'Expected both idx=0 (+12) and idx=1 (+2) marked wrong-pitch when strict octave required');
+  });
+
+  await runTest('Solfeggio progression gates subsequent modules by accuracy (>=75%) and timing delta', () => {
+    const initial = computeSolfeggioProgression({});
+    assert.equal(initial['ritmico-1'].unlocked, true);
+    assert.equal(initial['ritmico-2'].unlocked, false);
+    assert.equal(initial['melodico-1'].unlocked, true);
+    assert.equal(initial['melodico-2'].unlocked, false);
+
+    // High accuracy but poor timing (>130ms) should NOT unlock ritmico-2
+    const sloppy = computeSolfeggioProgression({
+      'ritmico-1': {
+        moduleId: 'ritmico-1',
+        attempts: 1,
+        bestAccuracyPct: 82,
+        bestTimingAccuracyPct: 82,
+        bestPitchAccuracyPct: 100,
+        bestMeanAbsDeltaMs: 145,
+        lastAccuracyPct: 82,
+        lastMeanAbsDeltaMs: 145,
+        seal: 'silver',
+        lastPracticedAt: new Date().toISOString(),
+      },
+    });
+    assert.equal(sloppy['ritmico-2'].unlocked, false);
+
+    // >=75% and <=130ms unlocks ritmico-2 cleanly
+    const clean = computeSolfeggioProgression({
+      'ritmico-1': {
+        moduleId: 'ritmico-1',
+        attempts: 1,
+        bestAccuracyPct: 82,
+        bestTimingAccuracyPct: 82,
+        bestPitchAccuracyPct: 100,
+        bestMeanAbsDeltaMs: 68,
+        lastAccuracyPct: 82,
+        lastMeanAbsDeltaMs: 68,
+        seal: 'silver',
+        lastPracticedAt: new Date().toISOString(),
+      },
+    });
+    assert.equal(clean['ritmico-2'].unlocked, true);
+  });
+
+  await runTest('Solfeggio computes signed bias & stdDev and recovers +200ms Bluetooth output latency cleanly', () => {
+    const exR = generateSolfeggioExercise({ moduleId: 'ritmico-1', seed: 912, bpm: 72 });
+    const onsets = exR.events.filter((e) => e.requiresOnset);
+
+    // Case A: Musician taps tightly in rhythm (+9ms jitter) on +125ms Bluetooth headphones with 0ms compensation
+    const shifted125: CapturedPerformanceEvent[] = onsets.map((e, idx) => ({
+      id: `bt_${idx}`,
+      timestampMs: e.expectedMs + 125 + ((idx % 2 === 0 ? 1 : -1) * 8),
+      source: 'tap',
+      detectedMidi: null,
+    }));
+    const rawEval = evaluateSolfeggioPerformance(exR, shifted125, {
+      inputMode: 'tap',
+      latencyOffsetMs: 0,
+    });
+    assert.ok(rawEval.meanSignedDeltaMs >= 115 && rawEval.meanSignedDeltaMs <= 135);
+    assert.ok(rawEval.deltaStdDevMs <= 15, `Expected steady stdDev <= 15ms, got ${rawEval.deltaStdDevMs}`);
+
+    // Applying detected compensation recovers >= 95% accuracy & gold seal
+    const recoveredEval = evaluateSolfeggioPerformance(exR, shifted125, {
+      inputMode: 'tap',
+      latencyOffsetMs: rawEval.meanSignedDeltaMs,
+    });
+    assert.ok(recoveredEval.overallAccuracyPct >= 95);
+    assert.equal(recoveredEval.earnedSeal, 'gold');
+
+    // Case B: Heavy +210ms Bluetooth delay recovers cleanly when latencyOffsetMs = +200ms
+    const shifted210: CapturedPerformanceEvent[] = onsets.map((e, idx) => ({
+      id: `bt2_${idx}`,
+      timestampMs: e.expectedMs + 210,
+      source: 'tap',
+      detectedMidi: null,
+    }));
+    const compensated200 = evaluateSolfeggioPerformance(exR, shifted210, {
+      inputMode: 'tap',
+      latencyOffsetMs: 200,
+    });
+    assert.equal(compensated200.overallAccuracyPct, 100);
+    assert.equal(compensated200.missedCount, 0);
+  });
+
+  await runTest('Melodic modules provide tonicMidi, firstNoteMidi, and progressive bar anchors (1 -> 2 -> 4 -> 0)', () => {
+    const m1 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-1')!;
+    const m2 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-2')!;
+    const m3 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-3')!;
+    const m4 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-4')!;
+
+    assert.equal(m1.defaultAnchorBars, 1);
+    assert.equal(m2.defaultAnchorBars, 2);
+    assert.equal(m3.defaultAnchorBars, 4);
+    assert.equal(m4.defaultAnchorBars, 0);
+
+    const ex1 = generateSolfeggioExercise({ moduleId: 'melodico-1', seed: 101 });
+    const ex3 = generateSolfeggioExercise({ moduleId: 'melodico-3', seed: 303 });
+    assert.equal(ex1.tonicMidi, 60);
+    assert.equal(ex1.firstNoteMidi, 60);
+    assert.equal(ex3.barsCount, 8);
+    assert.ok(ex3.tonicMidi !== null && ex3.firstNoteMidi !== null);
   });
 
   // Summary output

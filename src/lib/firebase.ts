@@ -90,7 +90,7 @@ export function handleFirestoreError(
 export async function signInWithGoogle() {
   if (!auth) {
     throw new Error(
-      'Sincronizzazione cloud non configurata su questa istanza. Puoi continuare ad usare Armonia in locale offline.',
+      'Sincronizzazione cloud non configurata su questa istanza. Puoi continuare ad usare Accordo & Metro in locale offline.',
     );
   }
   return signInWithPopup(auth, googleProvider);

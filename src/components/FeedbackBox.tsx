@@ -292,7 +292,7 @@ export const FeedbackBox: React.FC<FeedbackBoxProps> = ({
             placeholder={
               category === 'bug'
                 ? 'Descrivi cosa stavi facendo, cosa ti aspettavi e cosa è apparso sullo schermo...'
-                : 'Racconta la tua idea o suggerimento per rendere Armonia più utile...'
+                : 'Racconta la tua idea o suggerimento per rendere Accordo & Metro più utile...'
             }
             value={message}
             onChange={(e) => setMessage(e.target.value)}

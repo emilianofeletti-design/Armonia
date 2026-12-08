@@ -1,7 +1,7 @@
 export const OPENAPI_SPEC = {
   openapi: '3.0.3',
   info: {
-    title: 'Armonia Music Theory & Ear Training REST API',
+    title: 'Accordo & Metro — Music Theory, Solfeggio & Ear Training REST API',
     version: '1.0.0',
     description:
       'API REST open source per accedere al curriculum di teoria musicale, al motore deterministico di ripetizione spaziata (anti-ripetizione), al calcolo del punteggio basato su accuratezza e velocità, e alla sincronizzazione sicura dei progressi utente.',

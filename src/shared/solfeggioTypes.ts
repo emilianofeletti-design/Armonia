@@ -1,0 +1,192 @@
+import type { MasterySeal } from './types';
+
+export type SolfeggioCourseType = 'rhythmic' | 'melodic';
+
+export type SolfeggioModuleId =
+  | 'ritmico-1'
+  | 'ritmico-2'
+  | 'ritmico-3'
+  | 'ritmico-4'
+  | 'melodico-1'
+  | 'melodico-2'
+  | 'melodico-3'
+  | 'melodico-4';
+
+export type SolfeggioInputMode = 'mic' | 'tap' | 'keyboard' | 'midi';
+
+export type MelodicAnchorInterval = 0 | 1 | 2 | 4;
+
+export interface TimeSignatureSpec {
+  numerator: number;
+  denominator: 4 | 8;
+}
+
+export interface SolfeggioModuleDef {
+  id: SolfeggioModuleId;
+  courseType: SolfeggioCourseType;
+  order: number;
+  code: string; // e.g. 'R1', 'M2'
+  title: string;
+  subtitle: string;
+  description: string;
+  focusSummary: string;
+  defaultBars: number;
+  defaultAnchorBars: MelodicAnchorInterval;
+  defaultBpm: number;
+  minBpm: number;
+  maxBpm: number;
+  timeSignatures: TimeSignatureSpec[];
+  prerequisiteModuleId: SolfeggioModuleId | null;
+  unlockMinAccuracyPct: number;
+  unlockMaxMeanDeltaMs: number;
+}
+
+export type SolfeggioFigureDuration = 1 | 2 | 4 | 8 | 16;
+
+export interface ExpectedBeatEvent {
+  index: number;
+  barIndex: number;
+  beatInBar: number; // 1-based musical beat position in bar
+  startTick: number; // 960 ticks per quarter note
+  durationTicks: number;
+  expectedMs: number;
+  endMs: number;
+  durationMs: number;
+  figureDuration: SolfeggioFigureDuration;
+  dots: 0 | 1;
+  tupletNumerator?: number;
+  tupletDenominator?: number;
+  isRest: boolean;
+  isTiedContinuation: boolean;
+  requiresOnset: boolean; // !isRest && !isTiedContinuation
+  expectedMidi: number | null; // 60..76 for melodic, 71 (B4 neutral) for rhythmic sounded notes, null for rests
+  alphaTexPitch: string | null; // e.g. 'C4', 'F#4', 'Bb4'
+  noteLabel: string; // Italian label e.g. 'Do4', 'Pausa', 'Colpo'
+}
+
+export interface SolfeggioExercise {
+  id: string;
+  moduleId: SolfeggioModuleId;
+  courseType: SolfeggioCourseType;
+  seed: number;
+  bpm: number;
+  barsCount: number;
+  timeSignature: TimeSignatureSpec;
+  totalTicks: number;
+  totalDurationMs: number;
+  preCountBeats: number;
+  preCountBeatMs: number;
+  tonicMidi: number | null;
+  firstNoteMidi: number | null;
+  alphaTex: string;
+  events: ExpectedBeatEvent[];
+  soundedEventsCount: number;
+}
+
+export interface CapturedPerformanceEvent {
+  id: string;
+  timestampMs: number; // relative to bar 1 beat 1 (0 ms), before latency offset adjustment
+  source: SolfeggioInputMode;
+  detectedMidi: number | null;
+  detectedFrequencyHz?: number | null;
+  centsOff?: number | null;
+  clarity?: number | null;
+}
+
+export type BeatEvaluationStatus =
+  | 'perfect'
+  | 'good'
+  | 'early'
+  | 'late'
+  | 'missed'
+  | 'wrong-pitch'
+  | 'rest-ok'
+  | 'extra-on-rest'
+  | 'tie-hold';
+
+export interface EvaluatedBeatResult {
+  expectedIndex: number;
+  barIndex: number;
+  requiresOnset: boolean;
+  isRest: boolean;
+  isTiedContinuation: boolean;
+  expectedMs: number;
+  expectedMidi: number | null;
+  expectedLabel: string;
+  matchedTimestampMs: number | null;
+  deltaMs: number | null; // positive = late, negative = early
+  detectedMidi: number | null;
+  detectedLabel: string | null;
+  centsOff: number | null;
+  status: BeatEvaluationStatus;
+  feedbackLabel: string;
+  timingScore: number; // 0..100 for onset events
+  pitchCorrect: boolean;
+}
+
+export interface SolfeggioEvaluationResult {
+  exerciseId: string;
+  moduleId: SolfeggioModuleId;
+  courseType: SolfeggioCourseType;
+  bpm: number;
+  inputMode: SolfeggioInputMode;
+  allowOctaveEquivalent: boolean;
+  latencyOffsetMs: number;
+  soundedCount: number;
+  matchedCount: number;
+  perfectCount: number;
+  goodCount: number;
+  earlyCount: number;
+  lateCount: number;
+  missedCount: number;
+  wrongPitchCount: number;
+  extraOnRestCount: number;
+  unmatchedExtraHits: number;
+  timingAccuracyPct: number;
+  pitchAccuracyPct: number;
+  overallAccuracyPct: number;
+  meanAbsDeltaMs: number;
+  meanSignedDeltaMs: number;
+  deltaStdDevMs: number;
+  earnedSeal: MasterySeal;
+  baseXp: number;
+  qualifiesForStreak: boolean;
+  beatResults: EvaluatedBeatResult[];
+}
+
+export interface SolfeggioModuleMastery {
+  moduleId: SolfeggioModuleId;
+  attempts: number;
+  bestAccuracyPct: number;
+  bestTimingAccuracyPct: number;
+  bestPitchAccuracyPct: number;
+  bestMeanAbsDeltaMs: number;
+  lastAccuracyPct: number;
+  lastMeanAbsDeltaMs: number;
+  seal: MasterySeal;
+  lastPracticedAt: string;
+}
+
+export interface SolfeggioSessionRecord {
+  id: string;
+  moduleId: SolfeggioModuleId;
+  courseType: SolfeggioCourseType;
+  bpm: number;
+  inputMode: SolfeggioInputMode;
+  overallAccuracyPct: number;
+  timingAccuracyPct: number;
+  pitchAccuracyPct: number;
+  meanAbsDeltaMs: number;
+  soundedCount: number;
+  xpEarned: number;
+  consistencyBonusXp: number;
+  seal: MasterySeal;
+  completedAt: string;
+}
+
+export interface SolfeggioModuleProgression {
+  module: SolfeggioModuleDef;
+  unlocked: boolean;
+  lockReason: string;
+  mastery: SolfeggioModuleMastery | null;
+}

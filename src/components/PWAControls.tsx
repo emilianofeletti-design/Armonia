@@ -84,7 +84,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
           <div className="w-full max-w-sm rounded-3xl bg-white p-6 border border-[#E5E8F4]">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-lg font-semibold text-[#171A2B]">
-                {isIOS ? 'Installa Armonia su iPhone / iPad' : 'Installa Armonia come App Offline'}
+                {isIOS ? 'Installa Accordo & Metro su iPhone / iPad' : 'Installa Accordo & Metro come App Offline'}
               </h3>
               <button
                 type="button"
@@ -105,7 +105,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
                   Scorri il menu e seleziona <strong className="text-[#171A2B]">Aggiungi a schermata Home</strong>.
                 </li>
                 <li>
-                  Conferma con <strong className="text-[#171A2B]">Aggiungi</strong> per usare Armonia anche offline.
+                  Conferma con <strong className="text-[#171A2B]">Aggiungi</strong> per usare Accordo &amp; Metro anche offline.
                 </li>
               </ol>
             ) : (

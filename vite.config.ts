@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { alphaTab } from '@coderline/alphatab-vite';
 import fs from 'fs';
 import path from 'path';
 import { defineConfig } from 'vite';
@@ -13,15 +14,16 @@ export default defineConfig(({ command }) => {
     plugins: [
       react(),
       tailwindcss(),
+      alphaTab(),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: './',
-          name: 'Armonia — Teoria Musicale',
-          short_name: 'Armonia',
+          name: 'Accordo & Metro — Teoria, Armonia e Solfeggio',
+          short_name: 'AccordoMetro',
           description:
-            'PWA open source per esercitarsi in teoria musicale, ear training, intervalli, scale e accordi con modalità offline.',
+            'PWA open source per esercitarsi in teoria musicale, armonia, solfeggio ritmico e melodico ed ear training con modalità offline.',
           theme_color: '#5562C8',
           background_color: '#F8F9FD',
           display: 'standalone',
@@ -54,6 +56,7 @@ export default defineConfig(({ command }) => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globIgnores: ['**/font/Bravura.svg', '**/font/Bravura.eot', '**/font/Bravura.otf'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

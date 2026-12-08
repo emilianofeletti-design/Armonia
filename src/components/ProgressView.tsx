@@ -1,7 +1,9 @@
 import React from 'react';
-import { Award, Lock, ShieldCheck } from 'lucide-react';
+import { Award, Lock, Music2, ShieldCheck } from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
 import { SEAL_LABELS } from '../shared/learningEngine';
+import { computeSolfeggioProgression, SOLFEGGIO_MODULES } from '../shared/solfeggioEngine';
+import type { SolfeggioModuleId, SolfeggioModuleMastery } from '../shared/solfeggioTypes';
 import type {
   CurriculumProgressionSnapshot,
   MasterySeal,
@@ -15,8 +17,10 @@ interface ProgressViewProps {
   masteryMap: Partial<Record<TopicId, TopicMastery>>;
   sessions: PracticeSessionRecord[];
   progression: CurriculumProgressionSnapshot;
+  solfeggioMasteryMap?: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>;
   onStartPractice: (topicId: TopicId, mode: PracticeMode) => void;
   onStartPlacementExam: (targetTopicId: TopicId) => void;
+  onOpenSolfeggio?: () => void;
 }
 
 const SEAL_TEXT_STYLE: Record<MasterySeal, string> = {
@@ -30,11 +34,14 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   masteryMap,
   sessions,
   progression,
+  solfeggioMasteryMap = {},
   onStartPractice,
   onStartPlacementExam,
+  onOpenSolfeggio,
 }) => {
   const recentChartSessions = [...sessions].slice(0, 12).reverse();
   const { rank } = progression;
+  const solfeggioProg = computeSolfeggioProgression(solfeggioMasteryMap);
 
   return (
     <div className="space-y-8">
@@ -320,6 +327,76 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             ))}
           </div>
         )}
+      </section>
+
+      {/* Solfeggio Ritmico & Melodico Progress Matrix */}
+      <section className="rounded-3xl bg-white border border-[#E5E8F4] overflow-hidden">
+        <div className="px-6 py-5 border-b border-[#EEF0FA] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Music2 className="w-4 h-4 text-[#5562C8]" />
+            <h2 className="font-display text-lg font-semibold text-[#171A2B]">
+              Solfeggio Ritmico & Melodico
+            </h2>
+          </div>
+          {onOpenSolfeggio && (
+            <button
+              type="button"
+              onClick={onOpenSolfeggio}
+              className="text-xs font-semibold text-[#5562C8] hover:underline"
+            >
+              Vai al Solfeggio
+            </button>
+          )}
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="bg-[#F8F9FD] border-b border-[#E5E8F4] text-xs font-semibold text-[#555C78]">
+                <th className="px-6 py-3.5">Modulo</th>
+                <th className="px-4 py-3.5 text-right">Percorso</th>
+                <th className="px-4 py-3.5 text-right">Precisione</th>
+                <th className="px-4 py-3.5 text-right">Scarto migliore</th>
+                <th className="px-6 py-3.5 text-right">Sigillo</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F0F2FA]">
+              {SOLFEGGIO_MODULES.map((mod) => {
+                const p = solfeggioProg[mod.id];
+                const m = p.mastery;
+                return (
+                  <tr key={mod.id} className="hover:bg-[#FAFBFD]">
+                    <td className="px-6 py-3.5">
+                      <span className="font-mono text-xs text-[#5562C8] mr-2">{mod.code}</span>
+                      <span className="font-semibold text-[#171A2B]">{mod.title}</span>
+                    </td>
+                    <td className="px-4 py-3.5 text-right text-xs text-[#555C78]">
+                      {mod.courseType === 'rhythmic' ? 'Ritmico' : 'Melodico'}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono tabular-nums text-[#171A2B]">
+                      {m ? `${m.bestAccuracyPct}%` : '—'}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono tabular-nums text-[#555C78]">
+                      {m ? `±${m.bestMeanAbsDeltaMs}ms` : '—'}
+                    </td>
+                    <td className="px-6 py-3.5 text-right text-xs">
+                      {!p.unlocked ? (
+                        <span className="inline-flex items-center justify-end gap-1 text-[#7D85A2]">
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Bloccato</span>
+                        </span>
+                      ) : (
+                        <span className={SEAL_TEXT_STYLE[m?.seal ?? 'none']}>
+                          {SEAL_LABELS[m?.seal ?? 'none']}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

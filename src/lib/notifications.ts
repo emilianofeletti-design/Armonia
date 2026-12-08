@@ -83,7 +83,7 @@ export function startDailyReminderWatcher(
     if (currentHm === cfg.time && localStorage.getItem(LAST_FIRED_KEY) !== todayStamp) {
       localStorage.setItem(LAST_FIRED_KEY, todayStamp);
       void sendPracticeReminderNotification(
-        'Armonia · Sessione di ripasso quotidiana',
+        'Accordo & Metro · Sessione di ripasso quotidiana',
         '10 minuti di teoria ed ear training oggi mantengono attiva la tua ritenzione.',
       );
     }

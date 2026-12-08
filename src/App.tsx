@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { BarChart3, BookOpen, Compass, Headphones, SlidersHorizontal } from 'lucide-react';
+import { BarChart3, BookOpen, Compass, Headphones, Music2, SlidersHorizontal } from 'lucide-react';
 import type { PracticeMode, SessionAnalytics, SkillLevel, TopicId, UserProfile } from './shared/types';
 import { computeCurriculumProgression } from './shared/learningEngine';
 import { auth, signInWithGoogle, signOutUser } from './lib/firebase';
@@ -13,6 +13,7 @@ import {
   syncWithFirestoreOnLogin,
   type LocalStoreSnapshot,
 } from './lib/storage';
+import { loadSolfeggioStore, type SolfeggioStoreState } from './lib/solfeggioStorage';
 import { startDailyReminderWatcher } from './lib/notifications';
 import { flushPendingFeedback } from './lib/feedbackStorage';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -23,20 +24,24 @@ import { LessonsView } from './components/LessonsView';
 import { PracticeView } from './components/PracticeView';
 import { ProgressView } from './components/ProgressView';
 import { SettingsAndApiView } from './components/SettingsAndApiView';
+import { SolfeggioView } from './components/SolfeggioView';
 
-type TabId = 'dashboard' | 'lessons' | 'practice' | 'progress' | 'settings';
+type TabId = 'dashboard' | 'lessons' | 'practice' | 'solfeggio' | 'progress' | 'settings';
 
 const NAV_ITEMS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: Compass },
   { id: 'lessons', label: 'Teoria', icon: BookOpen },
   { id: 'practice', label: 'Esercizi', icon: Headphones },
+  { id: 'solfeggio', label: 'Solfeggio', icon: Music2 },
   { id: 'progress', label: 'Progressi', icon: BarChart3 },
-  { id: 'settings', label: 'Piano', icon: SlidersHorizontal },
 ];
 
 function ArmoniaApp() {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [store, setStore] = useState<LocalStoreSnapshot>(() => loadLocalSnapshot());
+  const [solfeggioStore, setSolfeggioStore] = useState<SolfeggioStoreState>(() =>
+    loadSolfeggioStore(),
+  );
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string>('');
 
@@ -234,7 +239,7 @@ function ArmoniaApp() {
             onClick={() => setActiveTab('dashboard')}
             className="font-display text-xl font-semibold tracking-tight text-[#171A2B] whitespace-nowrap shrink-0 hover:text-[#5562C8] transition-colors"
           >
-            Armonia
+            Accordo &amp; Metro
           </button>
 
           {/* Zone 2: 5 clean single-line text navigation links on desktop */}
@@ -261,9 +266,23 @@ function ArmoniaApp() {
             })}
           </nav>
 
-          {/* Zone 3: Single primary action (Install PWA when available, else Account / Sync) */}
+          {/* Zone 3: Piano di Studio / Impostazioni + Single Primary Account CTA */}
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              title="Piano di studio e Impostazioni"
+              aria-label="Piano di studio e Impostazioni"
+              className={`min-h-[44px] min-w-[44px] px-2.5 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'settings'
+                  ? 'border-[#5562C8] bg-[#F7F8FE] text-[#5562C8]'
+                  : 'border-[#DCE0F2] bg-white text-[#4A506B] hover:border-[#9CA4CB]'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              <span className="hidden lg:inline">Piano</span>
+            </button>
             <button
               type="button"
               onClick={() => (firebaseUser ? setActiveTab('settings') : void handleSignIn())}
@@ -298,10 +317,15 @@ function ArmoniaApp() {
             masteryMap={store.masteryMap}
             sessions={store.sessions}
             progression={progression}
+            solfeggioMasteryMap={solfeggioStore.masteryMap}
             onStartPractice={handleStartPractice}
             onStartPlacementExam={handleStartPlacementExam}
             onStartTargetedReview={handleStartTargetedReview}
             onOpenLesson={handleOpenLesson}
+            onOpenSolfeggio={() => {
+              setActiveTab('solfeggio');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         )}
 
@@ -333,13 +357,29 @@ function ArmoniaApp() {
           />
         )}
 
+        {activeTab === 'solfeggio' && (
+          <SolfeggioView
+            mainStore={store}
+            solfeggioStore={solfeggioStore}
+            onUpdateStores={(nextMain, nextSolf) => {
+              setStore(nextMain);
+              setSolfeggioStore(nextSolf);
+            }}
+          />
+        )}
+
         {activeTab === 'progress' && (
           <ProgressView
             masteryMap={store.masteryMap}
             sessions={store.sessions}
             progression={progression}
+            solfeggioMasteryMap={solfeggioStore.masteryMap}
             onStartPractice={handleStartPractice}
             onStartPlacementExam={handleStartPlacementExam}
+            onOpenSolfeggio={() => {
+              setActiveTab('solfeggio');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         )}
 
@@ -359,7 +399,7 @@ function ArmoniaApp() {
       {/* Quiet Desktop Footer */}
       <footer className="hidden md:block border-t border-[#E5E8F4] bg-white">
         <div className="max-w-6xl mx-auto px-6 py-5 flex items-center justify-between text-xs text-[#7D85A2]">
-          <span>Armonia · Progetto gratuito e open source per lo studio della teoria musicale</span>
+          <span>Accordo &amp; Metro · Progetto gratuito e open source per lo studio di teoria, armonia e solfeggio</span>
           <div className="flex items-center gap-5">
             <button
               type="button"

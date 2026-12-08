@@ -178,7 +178,7 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
 
   const handleTestNotification = async () => {
     const res = await sendPracticeReminderNotification(
-      'Armonia · Promemoria di ripasso',
+      'Accordo & Metro · Promemoria di ripasso',
       `Sessione programmata alle ${reminderTime}: pronto per ${dailyGoalQuestions} esercizi?`,
     );
     setNotifMessage(
