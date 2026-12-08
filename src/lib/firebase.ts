@@ -1,6 +1,6 @@
 import { initializeApp, type FirebaseOptions } from 'firebase/app';
-import { GoogleAuthProvider, getAuth, signInWithPopup, signOut } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { GoogleAuthProvider, getAuth, signInWithPopup, signOut, type Auth } from 'firebase/auth';
+import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 
 interface AppletFirebaseConfig extends FirebaseOptions {
   firestoreDatabaseId?: string;
@@ -22,9 +22,15 @@ const firebaseConfig: AppletFirebaseConfig = fileConfig ?? {
   firestoreDatabaseId: import.meta.env.VITE_FIREBASE_DATABASE_ID || '(default)',
 };
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId || '(default)');
-export const auth = getAuth(app);
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId,
+);
+
+const app = isFirebaseConfigured ? initializeApp(firebaseConfig) : null;
+export const db: Firestore | null = app
+  ? getFirestore(app, firebaseConfig.firestoreDatabaseId || '(default)')
+  : null;
+export const auth: Auth | null = app ? getAuth(app) : null;
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
@@ -63,13 +69,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -82,15 +88,22 @@ export function handleFirestoreError(
 }
 
 export async function signInWithGoogle() {
+  if (!auth) {
+    throw new Error(
+      'Sincronizzazione cloud non configurata su questa istanza. Puoi continuare ad usare Armonia in locale offline.',
+    );
+  }
   return signInWithPopup(auth, googleProvider);
 }
 
 export async function signOutUser() {
+  if (!auth) return;
   return signOut(auth);
 }
 
 // Startup connectivity verification per Firebase integration guidelines
 async function testConnection() {
+  if (!db) return;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {

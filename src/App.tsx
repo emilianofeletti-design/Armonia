@@ -51,6 +51,7 @@ function ArmoniaApp() {
 
   // Firebase Auth listener & automatic Firestore synchronization
   useEffect(() => {
+    if (!auth) return;
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user && navigator.onLine) {

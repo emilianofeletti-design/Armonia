@@ -225,6 +225,10 @@ export async function syncWithFirestoreOnLogin(
         pendingSyncCount: 0,
       };
 
+  if (!db) {
+    return local;
+  }
+
   const userPath = `users/${uid}`;
   const userRef = doc(db, 'users', uid);
 
@@ -394,8 +398,8 @@ export async function persistStudyPlan(
 
   saveLocalSnapshot(updatedProfile, current.masteryMap, current.sessions);
 
-  const user = auth.currentUser;
-  if (user && navigator.onLine) {
+  const user = auth?.currentUser;
+  if (user && db && navigator.onLine) {
     const userPath = `users/${user.uid}`;
     try {
       await updateDoc(doc(db, 'users', user.uid), {
@@ -454,7 +458,7 @@ export async function recordCompletedSession(
   current: LocalStoreSnapshot,
   analytics: SessionAnalytics,
 ): Promise<LocalStoreSnapshot> {
-  const user = auth.currentUser;
+  const user = auth?.currentUser;
   const effectiveUid = user?.uid ?? current.profile.uid;
   const sessionId = `sess_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
 
@@ -504,7 +508,7 @@ export async function recordCompletedSession(
   const nextSessions = [sessionRecord, ...current.sessions].slice(0, 80);
   saveLocalSnapshot(nextProfile, nextMasteryMap, nextSessions);
 
-  if (user && navigator.onLine) {
+  if (user && db && navigator.onLine) {
     try {
       await writeSessionBundleToFirestore(user.uid, sessionId, analytics, nextMastery, nextProfile);
       return {
@@ -541,6 +545,7 @@ async function writeSessionBundleToFirestore(
   mastery: TopicMastery,
   profile: UserProfile,
 ): Promise<void> {
+  if (!db) return;
   // 1. Update user progress counters (or create user doc if missing)
   const userPath = `users/${uid}`;
   try {
@@ -631,8 +636,8 @@ async function writeSessionBundleToFirestore(
 }
 
 export async function flushOfflineSyncQueue(profile: UserProfile): Promise<number> {
-  const user = auth.currentUser;
-  if (!user || !navigator.onLine) return 0;
+  const user = auth?.currentUser;
+  if (!user || !db || !navigator.onLine) return 0;
 
   const queue = safeParse<PendingSyncItem[]>(localStorage.getItem(LOCAL_SYNC_QUEUE_KEY), []);
   if (!Array.isArray(queue) || queue.length === 0) return 0;

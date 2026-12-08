@@ -91,7 +91,7 @@ export async function submitFeedbackReport(input: {
   authorName: string;
 }): Promise<{ record: DeveloperFeedbackRecord; syncedToCloud: boolean }> {
   const id = `fb_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
-  const user = auth.currentUser;
+  const user = auth?.currentUser;
   const cleanTitle = input.title.trim().slice(0, 120);
   const cleanMessage = input.message.trim().slice(0, 2000);
   const cleanArea = (input.area.trim() || 'Generale').slice(0, 64);
@@ -113,7 +113,7 @@ export async function submitFeedbackReport(input: {
   };
 
   let syncedToCloud = false;
-  if (user && navigator.onLine) {
+  if (user && db && navigator.onLine) {
     const docPath = `feedback/${id}`;
     try {
       await setDoc(doc(db, 'feedback', id), {
@@ -149,8 +149,8 @@ export async function submitFeedbackReport(input: {
 }
 
 export async function flushPendingFeedback(): Promise<number> {
-  const user = auth.currentUser;
-  if (!user || !navigator.onLine) return 0;
+  const user = auth?.currentUser;
+  if (!user || !db || !navigator.onLine) return 0;
 
   const items = loadLocalFeedback();
   const pending = items.filter((item) => item.syncStatus === 'pending-local');
@@ -192,8 +192,8 @@ export async function flushPendingFeedback(): Promise<number> {
 }
 
 export async function fetchCloudFeedback(isAdmin: boolean): Promise<DeveloperFeedbackRecord[]> {
-  const user = auth.currentUser;
-  if (!user || !navigator.onLine) return [];
+  const user = auth?.currentUser;
+  if (!user || !db || !navigator.onLine) return [];
 
   const path = 'feedback';
   try {
@@ -239,6 +239,7 @@ export async function updateFeedbackStatus(
   feedbackId: string,
   status: FeedbackStatus,
 ): Promise<void> {
+  if (!db) return;
   const docPath = `feedback/${feedbackId}`;
   try {
     await updateDoc(doc(db, 'feedback', feedbackId), {
