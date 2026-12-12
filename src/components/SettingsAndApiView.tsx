@@ -227,27 +227,27 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5 sm:space-y-8">
       <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#171A2B]">
+        <h1 className="font-display text-xl sm:text-3xl font-semibold text-[#171A2B]">
           Piano di Studio, Notifiche e Supporto
         </h1>
-        <p className="mt-1 text-sm text-[#555C78]">
+        <p className="mt-1 text-xs sm:text-sm text-[#555C78] leading-snug sm:leading-relaxed">
           Personalizza il programma in base al tuo livello, imposta il promemoria quotidiano, segnala bug o consigli allo sviluppatore e consulta la documentazione REST API.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
         {/* Left Column: Study Program & Daily Push Reminders */}
         <form
           onSubmit={(e) => void handleSave(e)}
-          className="lg:col-span-7 rounded-3xl bg-white border border-[#E5E8F4] p-6 sm:p-8 space-y-6"
+          className="lg:col-span-7 rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-8 space-y-4 sm:space-y-6"
         >
-          <h2 className="font-display text-xl font-semibold text-[#171A2B]">
+          <h2 className="font-display text-lg sm:text-xl font-semibold text-[#171A2B]">
             Programma personalizzato
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-[#555C78]">Nome profilo</span>
               <input
@@ -311,12 +311,12 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
             </div>
           </div>
 
-          {/* Focus Topics */}
-          <div className="space-y-2.5">
+          {/* Focus Topics (2-col on mobile to save vertical space) */}
+          <div className="space-y-2">
             <span className="text-xs font-semibold text-[#555C78]">
               Argomenti prioritari nel piano giornaliero
             </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
               {CURRICULUM_LESSONS.map((lesson) => {
                 const selected = focusTopics.includes(lesson.id);
                 return (
@@ -324,16 +324,16 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
                     key={lesson.id}
                     type="button"
                     onClick={() => toggleFocusTopic(lesson.id)}
-                    className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-left text-xs sm:text-sm font-medium flex items-center justify-between gap-2 transition-colors ${
+                    className={`min-h-[44px] px-2.5 sm:px-3.5 py-2 rounded-xl border text-left text-xs sm:text-sm font-medium flex items-center justify-between gap-1.5 sm:gap-2 transition-colors min-w-0 ${
                       selected
                         ? 'border-[#5562C8] bg-[#F4F6FD] text-[#171A2B]'
                         : 'border-[#E5E8F4] bg-white text-[#555C78] hover:border-[#C7CEE9]'
                     }`}
                   >
-                    <span>
+                    <span className="truncate">
                       {String(lesson.order).padStart(2, '0')}. {lesson.shortTitle}
                     </span>
-                    {selected && <Check className="w-4 h-4 text-[#5562C8] shrink-0" />}
+                    {selected && <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#5562C8] shrink-0" />}
                   </button>
                 );
               })}
@@ -341,10 +341,10 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
           </div>
 
           {/* Daily Push Notification Reminder */}
-          <div className="pt-5 border-t border-[#EEF0FA] space-y-4">
+          <div className="pt-4 sm:pt-5 border-t border-[#EEF0FA] space-y-3.5 sm:space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="font-display text-lg font-semibold text-[#171A2B]">
+                <h3 className="font-display text-base sm:text-lg font-semibold text-[#171A2B]">
                   Promemoria quotidiano
                 </h3>
                 <p className="text-xs text-[#555C78] mt-0.5">
@@ -356,7 +356,7 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
                 role="switch"
                 aria-checked={reminderEnabled}
                 onClick={() => setReminderEnabled((prev) => !prev)}
-                className={`min-h-[36px] w-14 rounded-full p-1 transition-colors flex items-center ${
+                className={`min-h-[36px] w-14 rounded-full p-1 transition-colors flex items-center shrink-0 ${
                   reminderEnabled ? 'bg-[#5562C8] justify-end' : 'bg-[#D8DDF0] justify-start'
                 }`}
               >
@@ -364,8 +364,8 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="space-y-1">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3 sm:gap-4">
+              <label className="space-y-1 shrink-0">
                 <span className="block text-xs font-medium text-[#555C78]">Orario</span>
                 <input
                   type="time"
@@ -375,9 +375,9 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
                 />
               </label>
 
-              <div className="space-y-1 flex-1 min-w-[220px]">
+              <div className="space-y-1 flex-1 min-w-0">
                 <span className="block text-xs font-medium text-[#555C78]">Giorni attivi</span>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="grid grid-cols-7 gap-1 sm:flex sm:flex-wrap sm:gap-1.5">
                   {WEEKDAYS.map((day) => {
                     const active = reminderDays.includes(day.id);
                     return (
@@ -385,7 +385,7 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
                         key={day.id}
                         type="button"
                         onClick={() => toggleReminderDay(day.id)}
-                        className={`min-h-[44px] min-w-[44px] px-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                        className={`min-h-[44px] w-full sm:w-auto sm:min-w-[44px] px-1 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors ${
                           active
                             ? 'bg-[#9E4F7E] text-white'
                             : 'bg-[#F1F3FB] text-[#555C78] hover:text-[#171A2B]'
@@ -440,14 +440,14 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
         </form>
 
         {/* Right Column: Cloud Sync, PWA Install, and OpenAPI REST Documentation */}
-        <div className="lg:col-span-5 space-y-6">
+        <div className="lg:col-span-5 space-y-4 sm:space-y-6">
           {/* Cloud Sync & PWA Card */}
-          <section className="rounded-3xl bg-white border border-[#E5E8F4] p-6 space-y-4">
+          <section className="rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-6 space-y-3.5 sm:space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-lg font-semibold text-[#171A2B]">
                 Sincronizzazione Cloud e PWA
               </h2>
-              <Cloud className="w-5 h-5 text-[#5562C8]" />
+              <Cloud className="w-5 h-5 text-[#5562C8] shrink-0" />
             </div>
 
             {firebaseUser ? (
@@ -539,7 +539,7 @@ export const SettingsAndApiView: React.FC<SettingsAndApiViewProps> = ({
           </section>
 
           {/* Documented OpenAPI REST Explorer */}
-          <section className="rounded-3xl bg-white border border-[#E5E8F4] p-6 space-y-4">
+          <section className="rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-6 space-y-3.5 sm:space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-lg font-semibold text-[#171A2B]">

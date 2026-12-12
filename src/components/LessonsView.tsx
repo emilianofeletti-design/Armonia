@@ -84,12 +84,12 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
       {/* Topic selector: horizontal scroll on mobile, clean vertical list on desktop */}
-      <aside className="lg:col-span-4 min-w-0 space-y-3">
+      <aside className="lg:col-span-4 min-w-0 space-y-2.5 sm:space-y-3">
         <div>
           <h1 className="font-display text-2xl font-semibold text-[#171A2B]">Lezioni Offline</h1>
-          <p className="text-sm text-[#555C78] mt-1">
+          <p className="text-xs sm:text-sm text-[#555C78] mt-0.5 sm:mt-1">
             Schede teoriche sempre accessibili con sintetizzatore audio integrato.
           </p>
         </div>
@@ -106,7 +106,7 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectTopic(item.id)}
-                className={`text-left min-h-[52px] px-4 py-3 rounded-2xl border transition-colors shrink-0 lg:shrink lg:w-full ${
+                className={`text-left min-h-[46px] px-3 py-2 sm:px-4 sm:py-3 rounded-2xl border transition-colors shrink-0 lg:shrink lg:w-full ${
                   active
                     ? 'bg-[#5562C8] border-[#5562C8] text-white'
                     : 'bg-white border-[#E5E8F4] text-[#171A2B] hover:border-[#C7CEE9]'
@@ -127,7 +127,7 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
                         : `${item.estimatedMinutes} min`}
                   </span>
                 </div>
-                <p className="mt-0.5 text-sm font-semibold whitespace-nowrap lg:whitespace-normal">
+                <p className="mt-0.5 text-xs sm:text-sm font-semibold whitespace-nowrap lg:whitespace-normal">
                   {item.title}
                 </p>
               </button>
@@ -137,8 +137,8 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
       </aside>
 
       {/* Main Lesson Content */}
-      <article className="lg:col-span-8 min-w-0 rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-8 space-y-8">
-        <header className="space-y-3 border-b border-[#EEF0FA] pb-6">
+      <article className="lg:col-span-8 min-w-0 rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-8 space-y-5 sm:space-y-8">
+        <header className="space-y-2.5 sm:space-y-3 border-b border-[#EEF0FA] pb-4 sm:pb-6">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#555C78]">
             <span className="font-mono tabular-nums text-[#5562C8] font-medium">
               Modulo {String(lesson.order).padStart(2, '0')}
@@ -203,7 +203,7 @@ export const LessonsView: React.FC<LessonsViewProps> = ({
         </header>
 
         {/* Lesson Sections */}
-        <div className="space-y-8">
+        <div className="space-y-6 sm:space-y-8">
           {lesson.sections.map((section, idx) => (
             <section key={section.heading} className="space-y-3.5">
               <h3 className="font-display text-lg sm:text-xl font-semibold text-[#171A2B]">

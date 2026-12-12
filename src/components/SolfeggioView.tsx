@@ -21,16 +21,21 @@ import {
 } from 'lucide-react';
 import { SEAL_LABELS } from '../shared/learningEngine';
 import {
+  computeAutoLatencyCompensation,
   computeSolfeggioProgression,
   evaluateSolfeggioPerformance,
   generateSolfeggioExercise,
   getDefaultModuleForCourse,
   getModulesByCourse,
+  inferVocalOctaveShift,
   midiToItalianLabel,
+  midiToItalianNoteNameOnly,
 } from '../shared/solfeggioEngine';
 import type {
   CapturedPerformanceEvent,
+  CapturedPitchFrame,
   MelodicAnchorInterval,
+  MelodicVoiceOctaveShift,
   SolfeggioCourseType,
   SolfeggioEvaluationResult,
   SolfeggioInputMode,
@@ -70,12 +75,13 @@ type RunPhase = 'idle' | 'intro' | 'count-in' | 'performing' | 'results';
 const INPUT_OPTIONS: {
   id: SolfeggioInputMode;
   label: string;
+  mobileLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'mic', label: 'Microfono', icon: Mic },
-  { id: 'tap', label: 'Tap / Spazio', icon: Hand },
-  { id: 'keyboard', label: 'Tastiera', icon: Piano },
-  { id: 'midi', label: 'MIDI', icon: Radio },
+  { id: 'mic', label: 'Microfono', mobileLabel: 'Mic', icon: Mic },
+  { id: 'tap', label: 'Tap / Spazio', mobileLabel: 'Tap', icon: Hand },
+  { id: 'keyboard', label: 'Tastiera', mobileLabel: 'Tasti', icon: Piano },
+  { id: 'midi', label: 'MIDI', mobileLabel: 'MIDI', icon: Radio },
 ];
 
 const SEAL_TEXT_COLOR: Record<MasterySeal, string> = {
@@ -102,6 +108,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   const [allowOctaveEquivalent, setAllowOctaveEquivalent] = useState<boolean>(
     solfeggioStore.allowOctaveEquivalent,
   );
+  const [melodicReferenceOctaveShift, setMelodicReferenceOctaveShift] =
+    useState<MelodicVoiceOctaveShift>(solfeggioStore.melodicReferenceOctaveShift);
   const [latencyOffsetMs, setLatencyOffsetMs] = useState<number>(solfeggioStore.micLatencyOffsetMs);
   const [audioOutputLatencyMs, setAudioOutputLatencyMs] = useState<number>(
     solfeggioStore.audioOutputLatencyMs,
@@ -121,8 +129,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   });
   const [evaluation, setEvaluation] = useState<SolfeggioEvaluationResult | null>(null);
   const [outcome, setOutcome] = useState<RecordedSolfeggioOutcome | null>(null);
-  const [recalibrationApplied, setRecalibrationApplied] = useState<boolean>(false);
   const [micError, setMicError] = useState<string>('');
+  const [micTesting, setMicTesting] = useState<boolean>(false);
   const [tapFlash, setTapFlash] = useState<boolean>(false);
 
   // Preview & standalone reference cue audio state
@@ -142,9 +150,11 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   // Focused Leggio (full-viewport / landscape stand) state
   const [standMode, setStandMode] = useState<boolean>(false);
 
-  // Runtime mutable refs for zero-latency event capture
+  // Runtime mutable refs for zero-latency event & vocal pitch-contour capture
   const capturedEventsRef = useRef<CapturedPerformanceEvent[]>([]);
   const lastCapturedEventsRef = useRef<CapturedPerformanceEvent[]>([]);
+  const pitchFramesRef = useRef<CapturedPitchFrame[]>([]);
+  const lastPitchFramesRef = useRef<CapturedPitchFrame[]>([]);
   const clockRef = useRef<ScheduledExerciseClock | null>(null);
   const previewClockRef = useRef<ScheduledExerciseClock | null>(null);
   const previewTimerRef = useRef<number | null>(null);
@@ -153,6 +163,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   const refCueTimerRef = useRef<number | null>(null);
   const runEpochRef = useRef<number>(0);
   const micMonitorRef = useRef<SolfeggioMicMonitor | null>(null);
+  const testMonitorRef = useRef<SolfeggioMicMonitor | null>(null);
   const calMonitorRef = useRef<SolfeggioMicMonitor | null>(null);
   const calTrackRef = useRef<CalibrationClickTrack | null>(null);
   const calRafRef = useRef<number | null>(null);
@@ -244,12 +255,48 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     setCalibrationBeat(0);
   }, []);
 
+  const stopMicTest = useCallback(() => {
+    if (testMonitorRef.current) {
+      testMonitorRef.current.stop();
+      testMonitorRef.current = null;
+    }
+    setMicTesting(false);
+    setTelemetry({ rms: 0, dbFs: -96, pitch: null });
+  }, []);
+
+  const toggleMicTest = useCallback(async () => {
+    if (testMonitorRef.current) {
+      stopMicTest();
+      return;
+    }
+    setMicError('');
+    const monitor = new SolfeggioMicMonitor({
+      courseType: exercise.courseType,
+      sensitivity: micSensitivity,
+      noiseFloorRms,
+      allowOctaveEquivalent,
+      onTelemetry: (snap) => setTelemetry(snap),
+    });
+    try {
+      await monitor.start();
+      testMonitorRef.current = monitor;
+      setMicTesting(true);
+    } catch (err) {
+      setMicError(
+        err instanceof Error
+          ? `${err.message} Puoi passare subito a Tap / Tastiera qui sopra.`
+          : 'Accesso al microfono negato o non disponibile.',
+      );
+    }
+  }, [exercise.courseType, micSensitivity, noiseFloorRms, allowOctaveEquivalent, stopMicTest]);
+
   // Global cleanup on unmount
   useEffect(() => {
     return () => {
       stopActiveRun();
       stopPreview();
       stopCalibration();
+      stopMicTest();
       midiHandleRef.current?.disconnect();
       try {
         (screen.orientation as { unlock?: () => void } | undefined)?.unlock?.();
@@ -260,7 +307,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
         // Ignore browser restrictions
       }
     };
-  }, [stopActiveRun, stopPreview, stopCalibration]);
+  }, [stopActiveRun, stopPreview, stopCalibration, stopMicTest]);
 
   // Prevent PWA auto-reload while an exercise run is in progress
   useEffect(() => {
@@ -332,6 +379,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   const handleSelectCourse = (nextCourse: SolfeggioCourseType) => {
     if (phase === 'intro' || phase === 'count-in' || phase === 'performing') return;
     stopPreview();
+    stopMicTest();
     setCourseType(nextCourse);
     const defaultId = getDefaultModuleForCourse(nextCourse);
     const modDef = progression[defaultId].module;
@@ -361,6 +409,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   const handleSelectInputMode = async (mode: SolfeggioInputMode) => {
     setMicError('');
     setMidiError('');
+    stopMicTest();
     setInputMode(mode);
     updatePrefsInStore({ preferredInputMode: mode });
 
@@ -509,6 +558,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     const handle = await playMelodicReferenceCue(
       exercise.tonicMidi,
       exercise.firstNoteMidi ?? exercise.tonicMidi,
+      null,
+      melodicReferenceOctaveShift,
     );
     refCueStopRef.current = handle.stop;
     setIsPlayingRefCue(true);
@@ -532,6 +583,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       guideEnabled: true,
       referenceIntroEnabled: false,
       anchorEveryBars: 0,
+      referenceOctaveShift: melodicReferenceOctaveShift,
     });
     if (previewEpochRef.current !== myEpoch) {
       clock.stop();
@@ -557,15 +609,17 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
     stopPreview();
     stopCalibration();
+    stopMicTest();
     stopActiveRun();
     const myEpoch = ++runEpochRef.current;
 
     setMicError('');
     setEvaluation(null);
     setOutcome(null);
-    setRecalibrationApplied(false);
     capturedEventsRef.current = [];
     lastCapturedEventsRef.current = [];
+    pitchFramesRef.current = [];
+    lastPitchFramesRef.current = [];
     setCapturedCount(0);
     setLastLiveEventText('');
     setProgressMs(0);
@@ -577,7 +631,14 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
         courseType: exercise.courseType,
         sensitivity: micSensitivity,
         noiseFloorRms,
+        allowOctaveEquivalent,
         onTelemetry: (snap) => setTelemetry(snap),
+        onPitchFrame: (frame) => {
+          const clock = clockRef.current;
+          if (!clock) return;
+          if (frame.timestampMs < -280) return;
+          pitchFramesRef.current.push(frame);
+        },
         onDetectedEvent: (ev) => {
           const clock = clockRef.current;
           if (!clock) return;
@@ -594,8 +655,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
           setCapturedCount(capturedEventsRef.current.length);
           setLastLiveEventText(
             ev.detectedMidi !== null
-              ? `${midiToItalianLabel(ev.detectedMidi)} (${ev.detectedFrequencyHz ?? 0} Hz)`
-              : `Attacco #${capturedEventsRef.current.length}`,
+              ? midiToItalianNoteNameOnly(ev.detectedMidi)
+              : `Colpo #${capturedEventsRef.current.length}`,
           );
         },
       });
@@ -622,6 +683,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       guideEnabled,
       referenceIntroEnabled: exercise.courseType === 'melodic' ? referenceIntroEnabled : false,
       anchorEveryBars: exercise.courseType === 'melodic' ? anchorEveryBars : 0,
+      referenceOctaveShift: melodicReferenceOctaveShift,
     });
     if (runEpochRef.current !== myEpoch) {
       clock.stop();
@@ -633,7 +695,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
     if (micMonitorRef.current) {
       micMonitorRef.current.updateOptions({
-        getExerciseMs: (ctxTimeSec) => (ctxTimeSec - clock.exerciseStartCtxSec) * 1000,
+        getExerciseMs: (ctxTimeSec) =>
+          (ctxTimeSec - clock.exerciseStartCtxSec) * 1000 - clock.reportedOutputLatencyMs,
       });
     }
 
@@ -641,19 +704,60 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
     const finishExercise = async () => {
       const recordedEvents = [...capturedEventsRef.current];
+      const recordedPitchFrames = [...pitchFramesRef.current];
       lastCapturedEventsRef.current = recordedEvents;
+      lastPitchFramesRef.current = recordedPitchFrames;
       stopActiveRun();
+
       const effectiveLatency = inputMode === 'mic' ? latencyOffsetMs : audioOutputLatencyMs;
-      const evalResult = evaluateSolfeggioPerformance(exercise, recordedEvents, {
+      let evalResult = evaluateSolfeggioPerformance(exercise, recordedEvents, {
         inputMode,
         allowOctaveEquivalent,
         latencyOffsetMs: effectiveLatency,
+        pitchFrames: recordedPitchFrames,
       });
+
+      // Automatic silent hardware/Bluetooth latency compensation when steady bias is detected
+      const storePatch: Partial<SolfeggioStoreState> = {};
+      const autoOffset = computeAutoLatencyCompensation(evalResult, effectiveLatency);
+      if (autoOffset !== null) {
+        const compensatedEval = evaluateSolfeggioPerformance(exercise, recordedEvents, {
+          inputMode,
+          allowOctaveEquivalent,
+          latencyOffsetMs: autoOffset,
+          pitchFrames: recordedPitchFrames,
+        });
+        if (compensatedEval.overallAccuracyPct >= evalResult.overallAccuracyPct) {
+          evalResult = compensatedEval;
+          if (inputMode === 'mic') {
+            setLatencyOffsetMs(autoOffset);
+            storePatch.micLatencyOffsetMs = autoOffset;
+          } else {
+            setAudioOutputLatencyMs(autoOffset);
+            storePatch.audioOutputLatencyMs = autoOffset;
+          }
+        }
+      }
+
+      // Automatic silent vocal register adaptation (child/female Do4 vs male Do3) for future cues
+      if (exercise.courseType === 'melodic' && inputMode === 'mic') {
+        const inferredShift = inferVocalOctaveShift(recordedPitchFrames, exercise);
+        if (inferredShift !== null && inferredShift !== melodicReferenceOctaveShift) {
+          setMelodicReferenceOctaveShift(inferredShift);
+          storePatch.melodicReferenceOctaveShift = inferredShift;
+        }
+      }
+
+      const baseSolfeggioStore =
+        Object.keys(storePatch).length > 0
+          ? { ...solfeggioStoreRef.current, ...storePatch }
+          : solfeggioStoreRef.current;
+
       setEvaluation(evalResult);
       setPhase('results');
       const saved = await recordCompletedSolfeggioSession(
         mainStoreRef.current,
-        solfeggioStoreRef.current,
+        baseSolfeggioStore,
         evalResult,
       );
       onUpdateStores(saved.nextMainStore, saved.nextSolfeggioStore);
@@ -843,27 +947,25 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   const accentHex = courseType === 'melodic' ? '#9E4F7E' : '#5562C8';
 
   return (
-    <div className="space-y-6 min-w-0">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       {/* Header & Course Path Selector */}
-      <section className="rounded-3xl border border-[#DCE0F2] bg-white p-4 sm:p-7 min-w-0">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#555C78]">
+      <section className="rounded-3xl border border-[#DCE0F2] bg-white p-3.5 sm:p-7 min-w-0">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 lg:gap-5">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-medium text-[#555C78]">
               <span className="font-semibold text-[#171A2B]">Corso di Solfeggio</span>
               <span aria-hidden="true">·</span>
-              <span>Spartiti alphaTab</span>
-              <span aria-hidden="true">·</span>
-              <span>Valutazione deterministica live</span>
+              <span>Ascolto automatico</span>
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#171A2B]">
+            <h1 className="font-display text-xl sm:text-3xl font-semibold tracking-tight text-[#171A2B]">
               {courseType === 'rhythmic'
                 ? '01. Solfeggio Ritmico Progressivo'
                 : '02. Solfeggio Melodico Cantato & Suonato'}
             </h1>
-            <p className="text-sm text-[#4A506B] max-w-2xl">
+            <p className="text-xs sm:text-sm text-[#4A506B] max-w-2xl leading-snug sm:leading-relaxed">
               {courseType === 'rhythmic'
-                ? 'Allena la tenuta del tempo, le pause e le suddivisioni battendo le mani al microfono, con Tap o Spazio.'
-                : 'Leggi in chiave di violino e intona con voce, strumento reale, tastiera o controller MIDI con rilevatore YIN.'}
+                ? 'Batti le mani a tempo al microfono, oppure usa Tap o la barra Spazio: tutto è già pronto.'
+                : 'Premi Avvia, ascolta le note di riferimento e canta nella tua voce naturale: ottava, registro e sincronia si regolano da soli.'}
             </p>
           </div>
 
@@ -879,7 +981,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               aria-selected={courseType === 'rhythmic'}
               disabled={isBusy}
               onClick={() => handleSelectCourse('rhythmic')}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold transition-all whitespace-nowrap ${
+              className={`min-h-[44px] px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
                 courseType === 'rhythmic'
                   ? 'bg-white text-[#5562C8] shadow-xs border border-[#DCE0F2]'
                   : 'text-[#555C78] hover:text-[#171A2B]'
@@ -893,7 +995,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               aria-selected={courseType === 'melodic'}
               disabled={isBusy}
               onClick={() => handleSelectCourse('melodic')}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold transition-all whitespace-nowrap ${
+              className={`min-h-[44px] px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
                 courseType === 'melodic'
                   ? 'bg-white text-[#9E4F7E] shadow-xs border border-[#EADCE5]'
                   : 'text-[#555C78] hover:text-[#171A2B]'
@@ -904,8 +1006,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
           </div>
         </div>
 
-        {/* 4 Progressive Modules Grid */}
-        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* 4 Progressive Modules Grid (2x2 on mobile to keep score high) */}
+        <div className="mt-4 sm:mt-6 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
           {courseModules.map((mod) => {
             const prog = progression[mod.id];
             const m = prog.mastery;
@@ -916,7 +1018,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                 type="button"
                 disabled={!prog.unlocked || isBusy}
                 onClick={() => handleSelectModule(mod.id)}
-                className={`text-left rounded-2xl border p-4 transition-all flex flex-col justify-between gap-2.5 min-h-[120px] ${
+                className={`text-left rounded-2xl border p-2.5 sm:p-4 transition-all flex flex-col justify-between gap-1.5 sm:gap-2.5 min-h-[88px] sm:min-h-[120px] min-w-0 ${
                   !prog.unlocked
                     ? 'border-[#E8EBF5] bg-[#FAFBFD] opacity-75 cursor-not-allowed'
                     : selected
@@ -926,33 +1028,39 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                       : 'border-[#DCE0F2] bg-white hover:border-[#B8C0E6]'
                 }`}
               >
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
-                    <span className="font-semibold text-[#171A2B]">{mod.code}</span>
+                <div className="space-y-0.5 sm:space-y-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-xs font-mono tabular-nums">
+                    <span className="font-semibold text-[#171A2B] truncate">{mod.code}</span>
                     {!prog.unlocked ? (
-                      <Lock className="w-3.5 h-3.5 text-[#8C93AE]" />
+                      <Lock className="w-3.5 h-3.5 text-[#8C93AE] shrink-0" />
                     ) : m && m.seal !== 'none' ? (
-                      <span className={`font-sans font-semibold ${SEAL_TEXT_COLOR[m.seal]}`}>
+                      <span className={`font-sans font-semibold truncate ${SEAL_TEXT_COLOR[m.seal]}`}>
                         {SEAL_LABELS[m.seal]}
                       </span>
                     ) : (
-                      <span className="font-sans text-[#6A7291]">Attivo</span>
+                      <span className="font-sans text-[#6A7291] shrink-0">Attivo</span>
                     )}
                   </div>
-                  <div className="text-sm font-semibold text-[#171A2B] leading-snug">
+                  <div className="text-xs sm:text-sm font-semibold text-[#171A2B] leading-snug line-clamp-2 sm:line-clamp-none">
                     {mod.title}
                   </div>
-                  <p className="text-xs text-[#555C78] leading-snug">{mod.focusSummary}</p>
+                  <p className="text-[11px] sm:text-xs text-[#555C78] leading-snug line-clamp-2">
+                    {mod.focusSummary}
+                  </p>
                 </div>
 
                 {prog.unlocked ? (
-                  <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-[#4A506B]">
+                  <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-mono tabular-nums text-[#4A506B]">
                     <span>{m ? `${m.bestAccuracyPct}%` : '—'}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{m ? `±${m.bestMeanAbsDeltaMs}ms` : `${mod.defaultBpm} BPM`}</span>
+                    <span className="truncate">
+                      {m ? `±${m.bestMeanAbsDeltaMs}ms` : `${mod.defaultBpm} BPM`}
+                    </span>
                   </div>
                 ) : (
-                  <p className="text-[11px] text-[#7D85A2] leading-snug">{prog.lockReason}</p>
+                  <p className="text-[10px] sm:text-[11px] text-[#7D85A2] leading-snug line-clamp-2">
+                    {prog.lockReason}
+                  </p>
                 )}
               </button>
             );
@@ -965,59 +1073,64 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
         className={
           standMode
             ? 'fixed inset-0 z-50 bg-[#F8F9FD] p-3 sm:p-5 overflow-y-auto flex flex-col gap-3'
-            : 'rounded-3xl border border-[#DCE0F2] bg-white p-4 sm:p-7 space-y-5 min-w-0'
+            : 'rounded-3xl border border-[#DCE0F2] bg-white p-3.5 sm:p-7 space-y-4 sm:space-y-5 min-w-0'
         }
       >
         {/* Compact Control Bar */}
         <div
-          className={`flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E8EBF5] ${
-            standMode ? 'bg-white rounded-2xl border p-2.5 sm:px-4' : 'pb-4'
+          className={`flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-2.5 border-b border-[#E8EBF5] ${
+            standMode ? 'bg-white rounded-2xl border p-2.5 sm:px-4' : 'pb-3.5 sm:pb-4'
           }`}
         >
-          {/* Input Mode Switcher */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          {/* Input Mode Switcher — fits on 1 crisp row on 375px mobile */}
+          <div className="grid grid-cols-4 sm:flex sm:flex-wrap items-center gap-1.5 w-full lg:w-auto">
             {INPUT_OPTIONS.map((opt) => {
               const Icon = opt.icon;
               const active = inputMode === opt.id;
+              const desktopLabel =
+                opt.id === 'mic' && courseType === 'melodic' ? 'Voce / Mic' : opt.label;
+              const mobileLabel =
+                opt.id === 'mic' && courseType === 'melodic' ? 'Voce' : opt.mobileLabel;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   disabled={isBusy}
                   onClick={() => void handleSelectInputMode(opt.id)}
-                  className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  className={`min-h-[44px] px-1.5 sm:px-3 py-2 rounded-xl border text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap ${
                     active
                       ? 'border-[#171A2B] bg-[#171A2B] text-white'
                       : 'border-[#DCE0F2] bg-white text-[#4A506B] hover:border-[#9CA4CB]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  {opt.label}
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden">{mobileLabel}</span>
+                  <span className="hidden sm:inline">{desktopLabel}</span>
                 </button>
               );
             })}
           </div>
 
-          {/* Tempo, Metronome, Guide, Leggio & Calibration */}
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <div className="flex items-center gap-2 rounded-xl border border-[#DCE0F2] bg-[#FAFBFD] px-3 py-1.5 min-h-[44px]">
+          {/* Minimal Essential Controls: Tempo, Leggio & Collapsible Opzioni */}
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1 sm:gap-2 rounded-xl border border-[#DCE0F2] bg-[#FAFBFD] px-2 sm:px-3 py-1 min-h-[44px]">
               <button
                 type="button"
                 disabled={isBusy || bpm <= activeModule.minBpm}
                 onClick={() => setBpm((b) => Math.max(activeModule.minBpm, b - 4))}
-                className="w-7 h-7 rounded-lg hover:bg-white text-sm font-semibold text-[#171A2B] disabled:opacity-40"
+                className="w-8 h-8 rounded-lg hover:bg-white text-sm font-semibold text-[#171A2B] disabled:opacity-40"
                 aria-label="Riduci BPM"
               >
                 -
               </button>
-              <span className="font-mono tabular-nums text-xs font-semibold text-[#171A2B] w-16 text-center">
+              <span className="font-mono tabular-nums text-xs font-semibold text-[#171A2B] w-14 sm:w-16 text-center">
                 {bpm} BPM
               </span>
               <button
                 type="button"
                 disabled={isBusy || bpm >= activeModule.maxBpm}
                 onClick={() => setBpm((b) => Math.min(activeModule.maxBpm, b + 4))}
-                className="w-7 h-7 rounded-lg hover:bg-white text-sm font-semibold text-[#171A2B] disabled:opacity-40"
+                className="w-8 h-8 rounded-lg hover:bg-white text-sm font-semibold text-[#171A2B] disabled:opacity-40"
                 aria-label="Aumenta BPM"
               >
                 +
@@ -1026,57 +1139,31 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
             <button
               type="button"
-              disabled={isBusy}
-              onClick={() => setMetronomeEnabled((v) => !v)}
-              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
-                metronomeEnabled
-                  ? 'border-[#5562C8] bg-[#F7F8FE] text-[#3945A8]'
-                  : 'border-[#DCE0F2] bg-white text-[#6A7291]'
+              onClick={() => void toggleStandMode()}
+              className={`min-h-[44px] px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                standMode
+                  ? 'border-[#171A2B] bg-[#171A2B] text-white'
+                  : 'border-[#DCE0F2] bg-white text-[#4A506B] hover:border-[#9CA4CB]'
               }`}
+              title="Vista Leggio a schermo intero"
             >
-              {metronomeEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              Metronomo
-            </button>
-
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => setGuideEnabled((v) => !v)}
-              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap ${
-                guideEnabled
-                  ? 'border-[#9E4F7E] bg-[#FDF8FB] text-[#9E4F7E]'
-                  : 'border-[#DCE0F2] bg-white text-[#6A7291]'
-              }`}
-            >
-              Guida {guideEnabled ? 'ON' : 'OFF'}
+              {standMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span>{standMode ? 'Esci' : 'Leggio'}</span>
             </button>
 
             <button
               type="button"
               disabled={isBusy}
               onClick={() => setShowCalibration((v) => !v)}
-              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
+              className={`min-h-[44px] px-2.5 sm:px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                 showCalibration
                   ? 'border-[#171A2B] bg-[#F3F5FC] text-[#171A2B]'
                   : 'border-[#DCE0F2] bg-white text-[#4A506B] hover:border-[#9CA4CB]'
               }`}
+              title="Impostazioni audio e didattiche per insegnanti o avanzati"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              {inputMode === 'mic' ? 'Calibra Mic' : 'Sincronizza Audio'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void toggleStandMode()}
-              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
-                standMode
-                  ? 'border-[#171A2B] bg-[#171A2B] text-white'
-                  : 'border-[#DCE0F2] bg-white text-[#4A506B] hover:border-[#9CA4CB]'
-              }`}
-              title="Vista Leggio a schermo intero (consigliata in orizzontale su smartphone)"
-            >
-              {standMode ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-              <span>{standMode ? 'Esci da Leggio' : 'Leggio'}</span>
+              <span>Opzioni</span>
             </button>
           </div>
         </div>
@@ -1087,87 +1174,157 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
           </p>
         )}
 
-        {/* Melodic Ear Centering & Progressive Measure Anchors Controls */}
-        {courseType === 'melodic' && (
-          <div className="rounded-2xl border border-[#EADCE5] bg-[#FDF8FB] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => setReferenceIntroEnabled((v) => !v)}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                  referenceIntroEnabled
-                    ? 'border-[#9E4F7E] bg-white text-[#9E4F7E]'
-                    : 'border-[#E5D7E0] bg-white/60 text-[#6A7291]'
-                }`}
-              >
-                <Music className="w-3.5 h-3.5" />
-                Intonazione iniziale {referenceIntroEnabled ? 'ON' : 'OFF'}
-              </button>
-
-              <span className="text-xs text-[#6A5A65] hidden sm:inline">
-                Riferimento {midiToItalianLabel(exercise.tonicMidi)} →{' '}
-                {midiToItalianLabel(exercise.firstNoteMidi)}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6A5A65] mr-1">
-                Appoggio 1ª nota:
-              </span>
-              {(
-                [
-                  { value: 1, label: 'Ogni misura' },
-                  { value: 2, label: 'Ogni 2' },
-                  { value: 4, label: 'Ogni 4' },
-                  { value: 0, label: 'Solo inizio' },
-                ] as { value: MelodicAnchorInterval; label: string }[]
-              ).map((opt) => {
-                const selected = !guideEnabled && anchorEveryBars === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    disabled={isBusy || guideEnabled}
-                    onClick={() => setAnchorEveryBars(opt.value)}
-                    className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-50 ${
-                      selected
-                        ? 'border-[#9E4F7E] bg-[#9E4F7E] text-white'
-                        : 'border-[#E5D7E0] bg-white text-[#4A506B] hover:border-[#9E4F7E]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Universal Calibration Drawer (Mic OR Bluetooth/Speaker Output Sync) */}
+        {/* Collapsible Teacher / Advanced Options Drawer (Everything works automatically by default) */}
         {showCalibration && (
           <div className="rounded-2xl border border-[#DCE0F2] bg-[#FAFBFD] p-4 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E6E9F5]">
               <div>
                 <h2 className="text-sm font-semibold text-[#171A2B]">
-                  {inputMode === 'mic'
-                    ? 'Calibrazione Latenza & Sensibilità Microfono'
-                    : 'Sincronizzazione Casse / Cuffie Bluetooth'}
+                  Opzioni audio & didattiche (automatiche di default)
                 </h2>
                 <p className="text-xs text-[#555C78]">
+                  Non serve toccare nulla per iniziare: ottave, registro voce, appoggi per livello e latenza si regolano automaticamente.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => setMetronomeEnabled((v) => !v)}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
+                    metronomeEnabled
+                      ? 'border-[#5562C8] bg-[#F7F8FE] text-[#3945A8]'
+                      : 'border-[#DCE0F2] bg-white text-[#6A7291]'
+                  }`}
+                >
+                  {metronomeEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                  <span>Metronomo {metronomeEnabled ? 'ON' : 'OFF'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => setGuideEnabled((v) => !v)}
+                  className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap ${
+                    guideEnabled
+                      ? 'border-[#9E4F7E] bg-[#FDF8FB] text-[#9E4F7E]'
+                      : 'border-[#DCE0F2] bg-white text-[#6A7291]'
+                  }`}
+                >
+                  Guida continua {guideEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+            </div>
+
+            {courseType === 'melodic' && (
+              <div className="space-y-3 pb-3 border-b border-[#E6E9F5]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => setReferenceIntroEnabled((v) => !v)}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
+                        referenceIntroEnabled
+                          ? 'border-[#9E4F7E] bg-white text-[#9E4F7E]'
+                          : 'border-[#DCE0F2] bg-white/60 text-[#6A7291]'
+                      }`}
+                    >
+                      <Music className="w-3.5 h-3.5 shrink-0" />
+                      <span>Intro tonale {referenceIntroEnabled ? 'ON' : 'OFF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        const next = !allowOctaveEquivalent;
+                        setAllowOctaveEquivalent(next);
+                        updatePrefsInStore({ allowOctaveEquivalent: next });
+                      }}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap ${
+                        allowOctaveEquivalent
+                          ? 'border-[#9E4F7E] bg-[#9E4F7E] text-white'
+                          : 'border-[#DCE0F2] bg-white text-[#4A506B]'
+                      }`}
+                    >
+                      {allowOctaveEquivalent ? 'Ottava: Automatica (Voce)' : 'Ottava: Esatta (Strumento)'}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        const next: MelodicVoiceOctaveShift =
+                          melodicReferenceOctaveShift === 0 ? -12 : 0;
+                        setMelodicReferenceOctaveShift(next);
+                        updatePrefsInStore({ melodicReferenceOctaveShift: next });
+                      }}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap ${
+                        melodicReferenceOctaveShift === -12
+                          ? 'border-[#5562C8] bg-[#EEF0FC] text-[#3945A8]'
+                          : 'border-[#DCE0F2] bg-white text-[#4A506B]'
+                      }`}
+                    >
+                      {melodicReferenceOctaveShift === -12
+                        ? `Registro rif.: Voce grave (${midiToItalianLabel((exercise.firstNoteMidi ?? 60) - 12)})`
+                        : `Registro rif.: Standard (${midiToItalianLabel(exercise.firstNoteMidi ?? 60)})`}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6A5A65] mr-1">
+                      Appoggio 1ª nota:
+                    </span>
+                    {(
+                      [
+                        { value: 1, label: 'Ogni misura' },
+                        { value: 2, label: 'Ogni 2' },
+                        { value: 4, label: 'Ogni 4' },
+                        { value: 0, label: 'Solo inizio' },
+                      ] as { value: MelodicAnchorInterval; label: string }[]
+                    ).map((opt) => {
+                      const selected = !guideEnabled && anchorEveryBars === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          disabled={isBusy || guideEnabled}
+                          onClick={() => setAnchorEveryBars(opt.value)}
+                          className={`min-h-[38px] px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors disabled:opacity-50 whitespace-nowrap ${
+                            selected
+                              ? 'border-[#9E4F7E] bg-[#9E4F7E] text-white'
+                              : 'border-[#DCE0F2] bg-white text-[#4A506B]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-xs font-semibold text-[#171A2B]">
                   {inputMode === 'mic'
-                    ? 'Compensa il ritardo hardware di microfono/altoparlanti e misura il rumore ambientale.'
-                    : 'Compensa eventuali ritardi di cuffie Bluetooth o driver audio rispetto a Spazio / Tap / MIDI.'}
+                    ? 'Calibrazione manuale microfono (opzionale)'
+                    : 'Sincronizzazione manuale cuffie Bluetooth (opzionale)'}
+                </h3>
+                <p className="text-xs text-[#555C78]">
+                  La compensazione si adatta già da sola dopo ogni esecuzione; usa questo test solo se vuoi forzarla manualmente.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => void handleRunCalibration()}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#5562C8] text-white text-xs font-semibold hover:bg-[#4653B8] transition-colors shrink-0"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#5562C8] text-white text-xs font-semibold hover:bg-[#4653B8] transition-colors shrink-0"
               >
                 {calibrating
                   ? `Battito ${calibrationBeat || '…'}/4 · Ferma`
-                  : 'Avvia sync 4 battiti'}
+                  : 'Sync 4 battiti'}
               </button>
             </div>
 
@@ -1175,7 +1332,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               <p className="text-xs font-medium text-[#171A2B]">{calibrationMessage}</p>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {inputMode === 'mic' ? (
                 <>
                   <label className="space-y-1.5">
@@ -1202,7 +1359,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
                   <label className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs text-[#4A506B]">
-                      <span>Sensibilità attacco</span>
+                      <span>Sensibilità microfono</span>
                       <span className="font-mono tabular-nums font-semibold text-[#171A2B]">
                         {micSensitivity.toFixed(1)}x
                       </span>
@@ -1247,29 +1404,6 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                   />
                 </label>
               )}
-
-              {courseType === 'melodic' && (
-                <div className="flex items-center justify-between rounded-xl border border-[#DCE0F2] bg-white px-3 py-2">
-                  <span className="text-xs font-medium text-[#4A506B]">
-                    Accetta ottave equivalenti
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = !allowOctaveEquivalent;
-                      setAllowOctaveEquivalent(next);
-                      updatePrefsInStore({ allowOctaveEquivalent: next });
-                    }}
-                    className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold ${
-                      allowOctaveEquivalent
-                        ? 'bg-[#9E4F7E] text-white'
-                        : 'bg-[#F3F5FC] text-[#4A506B]'
-                    }`}
-                  >
-                    {allowOctaveEquivalent ? 'Sì' : 'Esatta'}
-                  </button>
-                </div>
-              )}
             </div>
           </div>
         )}
@@ -1308,8 +1442,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#9E4F7E]">
               <Music className="w-4 h-4 animate-pulse" />
               <span>
-                Ascolta riferimento tonale ({midiToItalianLabel(exercise.tonicMidi)} – triade →{' '}
-                {midiToItalianLabel(exercise.firstNoteMidi)})…
+                Ascolta la nota di partenza ({midiToItalianNoteNameOnly(exercise.firstNoteMidi ?? exercise.tonicMidi)})…
               </span>
             </div>
           )}
@@ -1365,13 +1498,13 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
         />
 
         {/* Action Transport Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+          <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 sm:gap-2.5">
             {isBusy ? (
               <button
                 type="button"
                 onClick={handleAbortExercise}
-                className="min-h-[48px] px-5 py-2.5 rounded-xl bg-[#C6384B] text-white text-sm font-semibold flex items-center gap-2 hover:bg-[#AE2E3F] transition-colors"
+                className="w-full sm:w-auto min-h-[46px] sm:min-h-[48px] px-5 py-2.5 rounded-xl bg-[#C6384B] text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#AE2E3F] transition-colors"
               >
                 <Square className="w-4 h-4 fill-current" />
                 Ferma esercizio
@@ -1380,7 +1513,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               <button
                 type="button"
                 onClick={() => void handleStartExercise()}
-                className="min-h-[48px] px-6 py-2.5 rounded-xl text-white text-sm font-semibold flex items-center gap-2 transition-colors shadow-xs"
+                className="w-full sm:w-auto min-h-[46px] sm:min-h-[48px] px-5 sm:px-6 py-2.5 rounded-xl text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-xs"
                 style={{ backgroundColor: accentHex }}
               >
                 <Play className="w-4 h-4 fill-current" />
@@ -1393,16 +1526,16 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => void handlePlayReferenceCue()}
-                className={`min-h-[48px] px-4 py-2.5 rounded-xl border text-sm font-semibold flex items-center gap-2 transition-colors disabled:opacity-40 ${
+                className={`min-h-[44px] sm:min-h-[48px] px-3 sm:px-4 py-2 rounded-xl border text-xs sm:text-sm font-semibold flex items-center gap-1.5 sm:gap-2 transition-colors disabled:opacity-40 whitespace-nowrap ${
                   isPlayingRefCue
                     ? 'border-[#9E4F7E] bg-[#FDF8FB] text-[#9E4F7E]'
                     : 'border-[#EADCE5] bg-[#FDF8FB] text-[#7B3B61] hover:bg-[#F8EDF4]'
                 }`}
               >
-                <Music className="w-4 h-4" />
+                <Music className="w-4 h-4 shrink-0" />
                 {isPlayingRefCue
-                  ? 'Stop nota rif.'
-                  : `Nota rif. (${midiToItalianLabel(exercise.firstNoteMidi)})`}
+                  ? 'Ferma nota'
+                  : `Ascolta ${midiToItalianNoteNameOnly(exercise.firstNoteMidi ?? exercise.tonicMidi)}`}
               </button>
             )}
 
@@ -1410,9 +1543,9 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void handleTogglePreview()}
-              className="min-h-[48px] px-4 py-2.5 rounded-xl border border-[#DCE0F2] bg-white text-sm font-semibold text-[#171A2B] flex items-center gap-2 hover:bg-[#F7F8FC] disabled:opacity-40"
+              className="min-h-[44px] sm:min-h-[48px] px-3 sm:px-4 py-2 rounded-xl border border-[#DCE0F2] bg-white text-xs sm:text-sm font-semibold text-[#171A2B] flex items-center gap-1.5 sm:gap-2 hover:bg-[#F7F8FC] disabled:opacity-40 whitespace-nowrap"
             >
-              <Volume2 className="w-4 h-4" />
+              <Volume2 className="w-4 h-4 shrink-0" />
               {isPreviewing ? 'Ferma ascolto' : 'Ascolta esempio'}
             </button>
 
@@ -1426,31 +1559,50 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                 setPhase('idle');
                 setSeed((s) => s + 13);
               }}
-              className="min-h-[48px] px-4 py-2.5 rounded-xl border border-[#DCE0F2] bg-white text-sm font-medium text-[#4A506B] flex items-center gap-2 hover:bg-[#F7F8FC] disabled:opacity-40"
+              className="min-h-[44px] sm:min-h-[48px] px-3 sm:px-4 py-2 rounded-xl border border-[#DCE0F2] bg-white text-xs sm:text-sm font-medium text-[#4A506B] flex items-center gap-1.5 sm:gap-2 hover:bg-[#F7F8FC] disabled:opacity-40 whitespace-nowrap"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className="w-4 h-4 shrink-0" />
               Nuovo spartito
             </button>
           </div>
 
-          {/* Live Mic Telemetry Readout */}
+          {/* Simple Child-Friendly Live Voice/Mic Indicator */}
           {inputMode === 'mic' && (
-            <div className="w-full sm:w-auto flex items-center gap-3 rounded-xl border border-[#DCE0F2] bg-[#FAFBFD] px-3.5 py-2 min-h-[48px] min-w-0">
-              <Activity className="w-4 h-4 text-[#5562C8] shrink-0" />
-              <div className="w-20 sm:w-24 h-2 rounded-full bg-[#E6E9F6] overflow-hidden shrink-0">
-                <div
-                  className="h-full transition-all duration-75"
-                  style={{
-                    width: `${Math.min(100, Math.round(telemetry.rms * 420))}%`,
-                    backgroundColor: accentHex,
-                  }}
+            <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-2.5 rounded-xl border border-[#DCE0F2] bg-[#FAFBFD] px-3 py-1.5 min-h-[44px] sm:min-h-[48px] min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Activity
+                  className={`w-4 h-4 shrink-0 ${micTesting || isBusy ? 'text-[#0F7B55]' : 'text-[#5562C8]'}`}
                 />
+                <div className="w-16 sm:w-20 h-2 rounded-full bg-[#E6E9F6] overflow-hidden shrink-0">
+                  <div
+                    className="h-full transition-all duration-75"
+                    style={{
+                      width: `${Math.min(100, Math.round(telemetry.rms * 420))}%`,
+                      backgroundColor: accentHex,
+                    }}
+                  />
+                </div>
+                <span className="text-xs font-semibold text-[#171A2B] truncate">
+                  {courseType === 'melodic' && telemetry.pitch
+                    ? `Nota: ${midiToItalianNoteNameOnly(telemetry.pitch.midi)}`
+                    : micTesting || isBusy
+                      ? 'In ascolto…'
+                      : 'Microfono pronto'}
+                </span>
               </div>
-              <span className="font-mono tabular-nums text-xs text-[#171A2B] truncate">
-                {courseType === 'melodic' && telemetry.pitch
-                  ? `${telemetry.pitch.noteLabel} · ${telemetry.pitch.frequencyHz} Hz (${telemetry.pitch.centsOff >= 0 ? `+${telemetry.pitch.centsOff}` : telemetry.pitch.centsOff}c)`
-                  : `Livello ${telemetry.dbFs} dB`}
-              </span>
+              {!isBusy && (
+                <button
+                  type="button"
+                  onClick={() => void toggleMicTest()}
+                  className={`min-h-[34px] px-2.5 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                    micTesting
+                      ? 'border-[#0F7B55] bg-[#EAF7F1] text-[#0F7B55]'
+                      : 'border-[#DCE0F2] bg-white text-[#4A506B] hover:text-[#171A2B]'
+                  }`}
+                >
+                  {micTesting ? 'Stop' : courseType === 'melodic' ? 'Prova voce' : 'Prova mic'}
+                </button>
+              )}
             </div>
           )}
 
@@ -1471,13 +1623,13 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               e.preventDefault();
               recordManualEvent('tap', null);
             }}
-            className={`w-full min-h-[88px] rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 transition-all touch-manipulation select-none ${
+            className={`w-full min-h-[76px] sm:min-h-[88px] px-3 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center gap-1 transition-all touch-manipulation select-none ${
               tapFlash
                 ? 'border-[#5562C8] bg-[#EEF0FC] text-[#3945A8] scale-[0.995]'
                 : 'border-[#C6CCE8] bg-[#FAFBFD] text-[#171A2B] hover:border-[#5562C8]'
             }`}
           >
-            <span className="text-base font-semibold">
+            <span className="text-sm sm:text-base font-semibold">
               Batti qui o premi Spazio a tempo
             </span>
             <span className="text-xs text-[#555C78] font-mono tabular-nums">
@@ -1507,8 +1659,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
       {/* Post-Performance Deterministic Summary & Note-by-Note Breakdown */}
       {phase === 'results' && evaluation && (
-        <section className="rounded-3xl border border-[#DCE0F2] bg-white p-5 sm:p-7 space-y-6">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-[#E8EBF5]">
+        <section className="rounded-3xl border border-[#DCE0F2] bg-white p-4 sm:p-7 space-y-4 sm:space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 pb-4 sm:pb-5 border-b border-[#E8EBF5]">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#555C78]">
                 <CheckCircle2 className="w-4 h-4 text-[#0F7B55]" />
@@ -1529,7 +1681,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                   </>
                 )}
               </div>
-              <h2 className="font-display text-2xl font-semibold text-[#171A2B]">
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#171A2B]">
                 Precisione complessiva {evaluation.overallAccuracyPct}%
               </h2>
               <p className="text-xs text-[#555C78]">
@@ -1539,7 +1691,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               {evaluation.overallAccuracyPct < 75 && bpm > activeModule.minBpm && (
                 <button
                   type="button"
@@ -1549,7 +1701,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                     setOutcome(null);
                     setPhase('idle');
                   }}
-                  className="min-h-[44px] px-4 py-2 rounded-xl border border-[#DCE0F2] bg-[#FAFBFD] text-xs font-semibold text-[#171A2B] flex items-center gap-1.5 hover:bg-[#F1F4FC]"
+                  className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border border-[#DCE0F2] bg-[#FAFBFD] text-xs font-semibold text-[#171A2B] flex items-center gap-1.5 hover:bg-[#F1F4FC]"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Riprova a {Math.max(activeModule.minBpm, bpm - 10)} BPM
@@ -1564,7 +1716,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                   setPhase('idle');
                   setSeed((s) => s + 31);
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-[#DCE0F2] bg-white text-xs font-semibold text-[#171A2B] hover:bg-[#F7F8FC]"
+                className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl border border-[#DCE0F2] bg-white text-xs font-semibold text-[#171A2B] hover:bg-[#F7F8FC]"
               >
                 Nuova partitura
               </button>
@@ -1573,7 +1725,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSelectModule(nextCourseModule.id)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0F7B55] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0C6847]"
+                  className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#0F7B55] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0C6847]"
                 >
                   <Award className="w-3.5 h-3.5" />
                   Passa a {nextCourseModule.code}
@@ -1582,152 +1734,92 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             </div>
           </div>
 
-          {/* Smart Systematic Hardware Bias Compensation Banner (Bluetooth / Driver Latency) */}
-          {(() => {
-            if (recalibrationApplied) {
-              return (
-                <div className="rounded-2xl border border-[#DCEAE4] bg-[#F6FBF9] p-3.5 text-xs text-[#0F7B55] font-medium">
-                  Compensazione salvata ({inputMode === 'mic' ? `${latencyOffsetMs >= 0 ? `+${latencyOffsetMs}` : latencyOffsetMs}ms` : `${audioOutputLatencyMs >= 0 ? `+${audioOutputLatencyMs}` : audioOutputLatencyMs}ms`}). Premi &ldquo;Ripeti questo spartito&rdquo; per convalidare punteggio, XP e sigillo con il nuovo allineamento.
-                </div>
-              );
-            }
-
-            const matchedCount = evaluation.beatResults.filter(
-              (b) => b.deltaMs !== null && b.status !== 'extra-on-rest',
-            ).length;
-            const hasSystematicOffset =
-              matchedCount >= 2 &&
-              Math.abs(evaluation.meanSignedDeltaMs) >= 60 &&
-              evaluation.deltaStdDevMs <= 65;
-
-            const currentOffset = inputMode === 'mic' ? latencyOffsetMs : audioOutputLatencyMs;
-
-            if (hasSystematicOffset) {
-              const proposedOffset = Math.max(
-                -150,
-                Math.min(280, Math.round(currentOffset + evaluation.meanSignedDeltaMs)),
-              );
-
-              return (
-                <div className="rounded-2xl border border-[#D4DBF7] bg-[#F5F7FE] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="text-xs font-semibold text-[#3945A8]">
-                      Rilevato scarto costante hardware (media{' '}
-                      {evaluation.meanSignedDeltaMs >= 0
-                        ? `+${evaluation.meanSignedDeltaMs}`
-                        : evaluation.meanSignedDeltaMs}
-                      ms · stabilità ±{evaluation.deltaStdDevMs}ms)
-                    </div>
-                    <p className="text-xs text-[#4A506B]">
-                      Il tuo tempo è regolare ma spostato rispetto al click (frequente con cuffie Bluetooth o driver audio). Applica la compensazione per allineare le prossime esecuzioni.
-                    </p>
+          {/* Only shown if an advanced user manually turned OFF automatic octave matching */}
+          {evaluation.courseType === 'melodic' &&
+            evaluation.octaveMismatchCount > 0 &&
+            !evaluation.allowOctaveEquivalent && (
+              <div className="rounded-2xl border border-[#EADCE5] bg-[#FDF8FB] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-[#9E4F7E]">
+                    {evaluation.octaveMismatchCount}{' '}
+                    {evaluation.octaveMismatchCount === 1
+                      ? 'nota intonata in un’altra ottava'
+                      : 'note intonate in un’altra ottava'}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (inputMode === 'mic') {
-                        setLatencyOffsetMs(proposedOffset);
-                        updatePrefsInStore({ micLatencyOffsetMs: proposedOffset });
-                      } else {
-                        setAudioOutputLatencyMs(proposedOffset);
-                        updatePrefsInStore({ audioOutputLatencyMs: proposedOffset });
-                      }
-                      const recomputed = evaluateSolfeggioPerformance(
-                        exercise,
-                        lastCapturedEventsRef.current,
-                        {
-                          inputMode,
-                          allowOctaveEquivalent,
-                          latencyOffsetMs: proposedOffset,
-                        },
-                      );
-                      setEvaluation(recomputed);
-                      setRecalibrationApplied(true);
-                    }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#5562C8] text-white text-xs font-semibold hover:bg-[#4653B8] transition-colors shrink-0"
-                  >
-                    Compensa {proposedOffset >= 0 ? `+${proposedOffset}` : proposedOffset}ms e ricalcola
-                  </button>
+                  <p className="text-xs text-[#555C78]">
+                    Hai cantato l’altezza giusta in un registro diverso dal pentagramma. Riattiva l’ottava automatica per valutare qualsiasi voce.
+                  </p>
                 </div>
-              );
-            }
-
-            const highInputsManyMisses =
-              evaluation.missedCount >= 3 &&
-              lastCapturedEventsRef.current.length >= Math.max(3, Math.floor(exercise.soundedEventsCount * 0.5));
-            if (highInputsManyMisses) {
-              return (
-                <div className="rounded-2xl border border-[#D4DBF7] bg-[#F5F7FE] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="text-xs font-semibold text-[#3945A8]">
-                      Molti colpi rilevati ma fuori finestra ({lastCapturedEventsRef.current.length} input registrati)
-                    </div>
-                    <p className="text-xs text-[#4A506B]">
-                      Se stai usando cuffie Bluetooth o schede audio esterne, esegui la sincronizzazione guidata in 4 battiti.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowCalibration(true);
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#5562C8] text-white text-xs font-semibold hover:bg-[#4653B8] transition-colors shrink-0"
-                  >
-                    Apri Sync Audio 4 battiti
-                  </button>
-                </div>
-              );
-            }
-
-            return null;
-          })()}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAllowOctaveEquivalent(true);
+                    updatePrefsInStore({ allowOctaveEquivalent: true });
+                    const effectiveLatency = inputMode === 'mic' ? latencyOffsetMs : audioOutputLatencyMs;
+                    const recomputed = evaluateSolfeggioPerformance(
+                      exercise,
+                      lastCapturedEventsRef.current,
+                      {
+                        inputMode,
+                        allowOctaveEquivalent: true,
+                        latencyOffsetMs: effectiveLatency,
+                        pitchFrames: lastPitchFramesRef.current,
+                      },
+                    );
+                    setEvaluation(recomputed);
+                  }}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#9E4F7E] text-white text-xs font-semibold hover:bg-[#87406B] transition-colors shrink-0"
+                >
+                  Riattiva Ottava Automatica
+                </button>
+              </div>
+            )}
 
           {/* 4 Key Metrics Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-2xl border border-[#E6E9F5] bg-[#FAFBFD] p-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+            <div className="rounded-2xl border border-[#E6E9F5] bg-[#FAFBFD] p-3 sm:p-4">
               <div className="text-xs text-[#555C78]">Precisione Ritmica</div>
-              <div className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#171A2B]">
+              <div className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#171A2B]">
                 {evaluation.timingAccuracyPct}%
               </div>
-              <div className="mt-1 text-[11px] font-mono tabular-nums text-[#6A7291]">
-                {evaluation.perfectCount} perfette · {evaluation.goodCount} a tempo
+              <div className="mt-0.5 text-[11px] font-mono tabular-nums text-[#6A7291]">
+                {evaluation.perfectCount} perf. · {evaluation.goodCount} ok
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E9F5] bg-[#FAFBFD] p-4">
+            <div className="rounded-2xl border border-[#E6E9F5] bg-[#FAFBFD] p-3 sm:p-4">
               <div className="text-xs text-[#555C78]">
                 {evaluation.courseType === 'melodic' ? 'Intonazione' : 'Scarto Medio'}
               </div>
-              <div className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#171A2B]">
+              <div className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#171A2B]">
                 {evaluation.courseType === 'melodic'
                   ? `${evaluation.pitchAccuracyPct}%`
                   : `±${evaluation.meanAbsDeltaMs}ms`}
               </div>
-              <div className="mt-1 text-[11px] font-mono tabular-nums text-[#6A7291]">
+              <div className="mt-0.5 text-[11px] font-mono tabular-nums text-[#6A7291]">
                 {evaluation.courseType === 'melodic'
                   ? `Scarto ±${evaluation.meanAbsDeltaMs}ms`
                   : `${evaluation.earlyCount} ant · ${evaluation.lateCount} rit`}
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E9F5] bg-[#FAFBFD] p-4">
+            <div className="rounded-2xl border border-[#E6E9F5] bg-[#FAFBFD] p-3 sm:p-4">
               <div className="text-xs text-[#555C78]">Note Mancate</div>
-              <div className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#171A2B]">
+              <div className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#171A2B]">
                 {evaluation.missedCount}
               </div>
-              <div className="mt-1 text-[11px] font-mono tabular-nums text-[#6A7291]">
+              <div className="mt-0.5 text-[11px] font-mono tabular-nums text-[#6A7291]">
                 su {evaluation.soundedCount} attese
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E9F5] bg-[#FAFBFD] p-4">
-              <div className="text-xs text-[#555C78]">Errori su Pause / Altezza</div>
-              <div className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#171A2B]">
+            <div className="rounded-2xl border border-[#E6E9F5] bg-[#FAFBFD] p-3 sm:p-4">
+              <div className="text-xs text-[#555C78]">Errori Pause / Alt.</div>
+              <div className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#171A2B]">
                 {evaluation.extraOnRestCount + evaluation.wrongPitchCount}
               </div>
-              <div className="mt-1 text-[11px] font-mono tabular-nums text-[#6A7291]">
-                {evaluation.extraOnRestCount} su pause · {evaluation.wrongPitchCount} altezza
+              <div className="mt-0.5 text-[11px] font-mono tabular-nums text-[#6A7291]">
+                {evaluation.extraOnRestCount} pause · {evaluation.wrongPitchCount} alt.
               </div>
             </div>
           </div>
@@ -1737,7 +1829,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[#555C78]">
               Analisi Nota per Nota
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-2.5">
               {evaluation.beatResults.map((b) => {
                 let statusColor = 'text-[#0F7B55]';
                 let borderStyle = 'border-[#DCEAE4] bg-[#F6FBF9]';
@@ -1759,9 +1851,9 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                 return (
                   <div
                     key={b.expectedIndex}
-                    className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs ${borderStyle}`}
+                    className={`rounded-xl border px-2.5 sm:px-3.5 py-2 sm:py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2 text-[11px] sm:text-xs min-w-0 ${borderStyle}`}
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 truncate">
                       <span className="font-mono tabular-nums text-[#6A7291]">
                         B{b.barIndex + 1} ·{' '}
                       </span>

@@ -1,7 +1,9 @@
 import { midiToFrequency } from '../shared/musicData';
 import { midiToItalianLabel } from '../shared/solfeggioEngine';
 import type {
+  CapturedPitchFrame,
   MelodicAnchorInterval,
+  MelodicVoiceOctaveShift,
   SolfeggioCourseType,
   SolfeggioExercise,
 } from '../shared/solfeggioTypes';
@@ -50,21 +52,22 @@ export function frequencyToMidiAndCents(freqHz: number): { midi: number; centsOf
 /**
  * Deterministic YIN pitch detector (de Cheveigné & Kawahara, 2002).
  * Pure function operating on a mono PCM time-domain buffer.
+ * Supports deep bass/baritone voices (down to 55 Hz / A1) through soprano (1100 Hz).
  */
 export function detectPitchYin(
   buffer: Float32Array,
   sampleRate: number,
-  minHz = 65,
-  maxHz = 1200,
-  yinThreshold = 0.16,
+  minHz = 55,
+  maxHz = 1100,
+  yinThreshold = 0.22,
 ): YinPitchResult | null {
   if (!Number.isFinite(sampleRate) || sampleRate <= 0 || buffer.length < 256) {
     return null;
   }
 
-  // Silence gate avoids amplifying floating-point noise during quiet frames
+  // Silence gate avoids amplifying floating-point noise while capturing soft children's voices
   const rms = computeFrameRms(buffer);
-  if (rms < 0.008) {
+  if (rms < 0.0035) {
     return null;
   }
 
@@ -79,9 +82,9 @@ export function detectPitchYin(
     return null;
   }
 
-  // 1. Squared difference function d(tau)
+  // 1. Squared difference function d(tau) starting from tau = 1 for exact CMNDF normalization
   const diff = new Float32Array(maxLag + 1);
-  for (let tau = minLag; tau <= maxLag; tau++) {
+  for (let tau = 1; tau <= maxLag; tau++) {
     let sum = 0;
     for (let j = 0; j < windowSize; j++) {
       const delta = buffer[j] - buffer[j + tau];
@@ -113,6 +116,27 @@ export function detectPitchYin(
 
   if (bestTau === -1) {
     return null;
+  }
+
+  // 3b. Harmonic octave-up recovery for male voices on small mics (weak f0, strong 2*f0):
+  // If bestTau is only a moderate dip (>0.04) and the double-period (one octave lower) has a
+  // significantly deeper dip, prefer the true fundamental period.
+  if (cmndf[bestTau] > 0.04 && bestTau * 2 <= maxLag - 2) {
+    const targetLow = Math.max(minLag, bestTau * 2 - 2);
+    const targetHigh = Math.min(maxLag, bestTau * 2 + 2);
+    let octTau = targetLow;
+    for (let t = targetLow + 1; t <= targetHigh; t++) {
+      if (cmndf[t] < cmndf[octTau]) octTau = t;
+    }
+    while (octTau + 1 <= maxLag && cmndf[octTau + 1] < cmndf[octTau]) {
+      octTau += 1;
+    }
+    while (octTau - 1 >= minLag && cmndf[octTau - 1] < cmndf[octTau]) {
+      octTau -= 1;
+    }
+    if (cmndf[octTau] < cmndf[bestTau] * 0.85) {
+      bestTau = octTau;
+    }
   }
 
   // 4. Parabolic interpolation around bestTau for sub-sample pitch accuracy
@@ -153,9 +177,11 @@ export interface MicMonitorOptions {
   courseType: SolfeggioCourseType;
   sensitivity?: number; // 0.5 (strict) .. 2.0 (sensitive), default 1.0
   noiseFloorRms?: number;
+  allowOctaveEquivalent?: boolean;
   getExerciseMs?: (ctxTimeSec: number) => number;
   onTelemetry?: (snapshot: MicTelemetrySnapshot) => void;
   onDetectedEvent?: (event: MicDetectedEvent) => void;
+  onPitchFrame?: (frame: CapturedPitchFrame) => void;
 }
 
 export class SolfeggioMicMonitor {
@@ -206,12 +232,14 @@ export class SolfeggioMicMonitor {
     }
 
     let stream: MediaStream;
+    const isMelodic = this.options.courseType === 'melodic';
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          echoCancellation: false,
+          // Melodic: AEC cancels speaker metronome/anchors, AGC levels soft children's voices automatically
+          echoCancellation: isMelodic,
           noiseSuppression: false,
-          autoGainControl: false,
+          autoGainControl: isMelodic,
         },
       });
     } catch (firstErr) {
@@ -255,11 +283,13 @@ export class SolfeggioMicMonitor {
     this.source = ctx.createMediaStreamSource(stream);
     this.highPass = ctx.createBiquadFilter();
     this.highPass.type = 'highpass';
-    this.highPass.frequency.value = 82;
+    // 55 Hz in melodic mode preserves bass/baritone fundamentals (Do2=65Hz, Sol2=98Hz, Do3=131Hz)
+    this.highPass.frequency.value = isMelodic ? 55 : 82;
     this.highPass.Q.value = 0.7;
 
     this.analyser = ctx.createAnalyser();
-    this.analyser.fftSize = 2048;
+    // 4096 samples in melodic mode gives ~85ms window at 48kHz for rock-solid low-octave YIN accuracy
+    this.analyser.fftSize = isMelodic ? 4096 : 2048;
     this.analyser.smoothingTimeConstant = 0;
 
     this.source.connect(this.highPass);
@@ -315,33 +345,63 @@ export class SolfeggioMicMonitor {
     const rms = computeFrameRms(this.timeBuffer);
     const dbFs = rms > 1e-6 ? Math.max(-96, Math.round(20 * Math.log10(rms))) : -96;
 
+    const isMelodic = this.options.courseType === 'melodic';
     const pitch =
-      this.options.courseType === 'melodic' || rms >= 0.014
+      isMelodic || rms >= 0.014
         ? detectPitchYin(this.timeBuffer, this.ctx.sampleRate)
         : null;
 
     this.options.onTelemetry?.({ rms, dbFs, pitch });
 
     const sensitivity = Math.max(0.5, Math.min(2.0, this.options.sensitivity ?? 1.0));
-    const thresholdRms = Math.max(0.016, this.adaptiveNoiseRms * (2.6 / sensitivity));
+    const thresholdRms = isMelodic
+      ? Math.max(0.008, this.adaptiveNoiseRms * (1.85 / sensitivity))
+      : Math.max(0.016, this.adaptiveNoiseRms * (2.6 / sensitivity));
     const nowPerf = performance.now();
     const ctxTime = this.ctx.currentTime;
     const exerciseMs = this.options.getExerciseMs ? this.options.getExerciseMs(ctxTime) : 0;
+    const halfBufferMs = (this.timeBuffer.length / 2 / this.ctx.sampleRate) * 1000;
 
     // Update adaptive background floor slowly only during quiet frames
     if (rms < thresholdRms * 0.85) {
-      this.adaptiveNoiseRms = this.adaptiveNoiseRms * 0.96 + Math.max(0.004, rms) * 0.04;
+      this.adaptiveNoiseRms = this.adaptiveNoiseRms * 0.96 + Math.max(0.003, rms) * 0.04;
     }
 
-    const refractoryMs = this.options.courseType === 'rhythmic' ? 92 : 115;
+    // Stream continuous voiced pitch frames for melodic vocal contour evaluation (Do2..Do6)
+    if (
+      isMelodic &&
+      pitch &&
+      pitch.clarity >= 0.72 &&
+      pitch.frequencyHz <= 1080 &&
+      rms >= Math.max(0.004, thresholdRms * 0.55)
+    ) {
+      this.options.onPitchFrame?.({
+        timestampMs: exerciseMs - halfBufferMs,
+        midi: pitch.midi,
+        frequencyHz: pitch.frequencyHz,
+        centsOff: pitch.centsOff,
+        clarity: pitch.clarity,
+        rms,
+      });
+    }
+
+    const refractoryMs = isMelodic ? 120 : 92;
     const isTransientRise =
       rms >= thresholdRms &&
-      rms > this.prevRms * 1.45 &&
+      rms > this.prevRms * (isMelodic ? 1.32 : 1.45) &&
       nowPerf - this.lastOnsetPerfMs >= refractoryMs;
+
+    const isSameNoteWithOctaveRule = (a: number | null, b: number | null): boolean => {
+      if (a === null || b === null) return false;
+      if (this.options.allowOctaveEquivalent !== false) {
+        return ((a % 12) + 12) % 12 === ((b % 12) + 12) % 12;
+      }
+      return a === b;
+    };
 
     if (isTransientRise) {
       this.lastOnsetPerfMs = nowPerf;
-      if (this.options.courseType === 'rhythmic') {
+      if (!isMelodic) {
         this.options.onDetectedEvent?.({
           timestampMs: exerciseMs,
           detectedMidi: pitch?.midi ?? null,
@@ -350,18 +410,18 @@ export class SolfeggioMicMonitor {
           clarity: pitch?.clarity ?? null,
         });
       } else {
-        // Melodic transient: preserve attack timestampMs while allowing ~32ms for fundamental pitch stabilization
-        if (pitch && pitch.clarity >= 0.86) {
+        // Melodic transient: preserve attack timestampMs while allowing ~52ms for consonant -> vowel stabilization
+        if (pitch && pitch.clarity >= 0.78) {
           this.lastLegatoMidi = pitch.midi;
           this.options.onDetectedEvent?.({
-            timestampMs: exerciseMs,
+            timestampMs: exerciseMs - halfBufferMs * 0.5,
             detectedMidi: pitch.midi,
             detectedFrequencyHz: pitch.frequencyHz,
             centsOff: pitch.centsOff,
             clarity: pitch.clarity,
           });
         } else {
-          const capturedTimestampMs = exerciseMs;
+          const capturedTimestampMs = exerciseMs - halfBufferMs * 0.5;
           if (this.settleTimer !== null) {
             window.clearTimeout(this.settleTimer);
           }
@@ -371,29 +431,30 @@ export class SolfeggioMicMonitor {
             const settleBuf = new Float32Array(this.analyser.fftSize);
             this.analyser.getFloatTimeDomainData(settleBuf);
             const settledPitch = detectPitchYin(settleBuf, this.ctx.sampleRate);
-            if (settledPitch) {
+            if (settledPitch && settledPitch.clarity >= 0.72) {
               this.lastLegatoMidi = settledPitch.midi;
+              this.options.onDetectedEvent?.({
+                timestampMs: capturedTimestampMs,
+                detectedMidi: settledPitch.midi,
+                detectedFrequencyHz: settledPitch.frequencyHz,
+                centsOff: settledPitch.centsOff,
+                clarity: settledPitch.clarity,
+              });
             }
-            this.options.onDetectedEvent?.({
-              timestampMs: capturedTimestampMs,
-              detectedMidi: settledPitch?.midi ?? null,
-              detectedFrequencyHz: settledPitch?.frequencyHz ?? null,
-              centsOff: settledPitch?.centsOff ?? null,
-              clarity: settledPitch?.clarity ?? null,
-            });
-          }, 34);
+          }, 52);
         }
       }
     } else if (
-      this.options.courseType === 'melodic' &&
+      isMelodic &&
       pitch &&
-      pitch.clarity >= 0.86 &&
-      rms >= thresholdRms * 0.72 &&
-      nowPerf - this.lastOnsetPerfMs >= 165
+      pitch.clarity >= 0.78 &&
+      pitch.frequencyHz <= 1080 &&
+      rms >= Math.max(0.004, thresholdRms * 0.55) &&
+      nowPerf - this.lastOnsetPerfMs >= 140
     ) {
-      // Legato pitch change detection (e.g., singing Do->Re without breathing pause)
-      if (pitch.midi !== this.lastLegatoMidi) {
-        if (this.candidateLegatoMidi === pitch.midi) {
+      // Legato pitch change detection (ignoring harmonic octave flickers when octave-equivalent is active)
+      if (!isSameNoteWithOctaveRule(pitch.midi, this.lastLegatoMidi)) {
+        if (isSameNoteWithOctaveRule(this.candidateLegatoMidi, pitch.midi)) {
           this.candidateLegatoFrames += 1;
         } else {
           this.candidateLegatoMidi = pitch.midi;
@@ -405,7 +466,7 @@ export class SolfeggioMicMonitor {
           this.candidateLegatoMidi = null;
           this.candidateLegatoFrames = 0;
           this.options.onDetectedEvent?.({
-            timestampMs: exerciseMs,
+            timestampMs: exerciseMs - halfBufferMs,
             detectedMidi: pitch.midi,
             detectedFrequencyHz: pitch.frequencyHz,
             centsOff: pitch.centsOff,
@@ -576,10 +637,17 @@ export async function playMelodicReferenceCue(
   tonicMidi: number,
   firstNoteMidi: number,
   existingCtx?: AudioContext | null,
+  octaveShift: MelodicVoiceOctaveShift = 0,
 ): Promise<{ durationMs: number; stop: () => void }> {
   const ctx = await getWarmSolfeggioAudioContext(existingCtx);
   const createdNodes: AudioNode[] = [];
-  scheduleMelodicReferenceIntro(ctx, ctx.currentTime + 0.06, tonicMidi, firstNoteMidi, createdNodes);
+  scheduleMelodicReferenceIntro(
+    ctx,
+    ctx.currentTime + 0.06,
+    tonicMidi + octaveShift,
+    firstNoteMidi + octaveShift,
+    createdNodes,
+  );
   return {
     durationMs: 2200,
     stop: () => {
@@ -609,10 +677,12 @@ export async function startSolfeggioExerciseClock(
     guideEnabled: boolean;
     referenceIntroEnabled?: boolean;
     anchorEveryBars?: MelodicAnchorInterval;
+    referenceOctaveShift?: MelodicVoiceOctaveShift;
   },
 ): Promise<ScheduledExerciseClock> {
   const ctx = await getWarmSolfeggioAudioContext(options.ctx);
   const reportedOutputLatencyMs = getReportedOutputLatencyMs(ctx);
+  const octaveShift = exercise.courseType === 'melodic' ? (options.referenceOctaveShift ?? 0) : 0;
 
   const shouldPlayIntro =
     exercise.courseType === 'melodic' &&
@@ -634,8 +704,8 @@ export async function startSolfeggioExerciseClock(
     scheduleMelodicReferenceIntro(
       ctx,
       introStartCtxSec,
-      exercise.tonicMidi,
-      exercise.firstNoteMidi ?? exercise.tonicMidi,
+      exercise.tonicMidi + octaveShift,
+      (exercise.firstNoteMidi ?? exercise.tonicMidi) + octaveShift,
       createdNodes,
     );
   }
@@ -670,7 +740,7 @@ export async function startSolfeggioExerciseClock(
       const whenSec = exerciseStartCtxSec + ev.expectedMs / 1000;
       const durSec = Math.max(0.14, (ev.durationMs / 1000) * 0.85);
       if (exercise.courseType === 'melodic') {
-        scheduleGuideTone(ctx, ev.expectedMidi, whenSec, durSec, createdNodes, 0.15);
+        scheduleGuideTone(ctx, ev.expectedMidi + octaveShift, whenSec, durSec, createdNodes, 0.15);
       } else {
         scheduleMetronomeClick(ctx, whenSec, ev.beatInBar === 1, 0.14, createdNodes);
       }
@@ -688,7 +758,7 @@ export async function startSolfeggioExerciseClock(
       if (!firstInBar || firstInBar.expectedMidi === null) continue;
       const whenSec = exerciseStartCtxSec + firstInBar.expectedMs / 1000;
       const durSec = Math.min(0.65, Math.max(0.22, (firstInBar.durationMs / 1000) * 0.85));
-      scheduleGuideTone(ctx, firstInBar.expectedMidi, whenSec, durSec, createdNodes, 0.14);
+      scheduleGuideTone(ctx, firstInBar.expectedMidi + octaveShift, whenSec, durSec, createdNodes, 0.14);
     }
   }
 

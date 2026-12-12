@@ -16,6 +16,8 @@ export type SolfeggioInputMode = 'mic' | 'tap' | 'keyboard' | 'midi';
 
 export type MelodicAnchorInterval = 0 | 1 | 2 | 4;
 
+export type MelodicVoiceOctaveShift = 0 | -12;
+
 export interface TimeSignatureSpec {
   numerator: number;
   denominator: 4 | 8;
@@ -93,6 +95,15 @@ export interface CapturedPerformanceEvent {
   clarity?: number | null;
 }
 
+export interface CapturedPitchFrame {
+  timestampMs: number; // relative to bar 1 beat 1 (0 ms), before latency offset adjustment
+  midi: number;
+  frequencyHz: number;
+  centsOff: number;
+  clarity: number;
+  rms: number;
+}
+
 export type BeatEvaluationStatus =
   | 'perfect'
   | 'good'
@@ -140,6 +151,7 @@ export interface SolfeggioEvaluationResult {
   lateCount: number;
   missedCount: number;
   wrongPitchCount: number;
+  octaveMismatchCount: number;
   extraOnRestCount: number;
   unmatchedExtraHits: number;
   timingAccuracyPct: number;

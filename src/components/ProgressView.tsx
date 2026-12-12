@@ -44,18 +44,18 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   const solfeggioProg = computeSolfeggioProgression(solfeggioMasteryMap);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5 sm:space-y-8 min-w-0">
       <div>
         <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#171A2B]">
           Monitoraggio Progressi e Sigilli
         </h1>
-        <p className="mt-1 text-sm text-[#555C78]">
+        <p className="mt-1 text-xs sm:text-sm text-[#555C78]">
           Sblocchi, Sigilli di Maestria (Bronzo, Argento, Oro), velocità di risposta e pianificazione del ripasso spaziato.
         </p>
       </div>
 
       {/* Rank & Seals Summary */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         <div className="rounded-2xl bg-white border border-[#E5E8F4] p-4 sm:p-5">
           <p className="text-xs font-medium text-[#555C78]">Grado attuale</p>
           <p className="mt-1 font-display text-xl sm:text-2xl font-semibold text-[#171A2B]">
@@ -95,13 +95,77 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
       {/* Mastery Matrix across all 12 Topics */}
       <section className="rounded-3xl bg-white border border-[#E5E8F4] overflow-hidden">
-        <div className="px-6 py-5 border-b border-[#EEF0FA]">
+        <div className="px-4 py-4 sm:px-6 sm:py-5 border-b border-[#EEF0FA]">
           <h2 className="font-display text-lg font-semibold text-[#171A2B]">
             Padronanza e Sigilli per argomento
           </h2>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Compact Card List (zero horizontal scrolling) */}
+        <div className="md:hidden divide-y divide-[#F0F2FA]">
+          {CURRICULUM_LESSONS.map((lesson) => {
+            const m = masteryMap[lesson.id];
+            const prog = progression.byTopic[lesson.id];
+            const quizPct = m?.quizMastery ?? 0;
+            const earPct = m?.earMastery ?? 0;
+            const reviewDate = m?.nextReviewAt ? new Date(m.nextReviewAt) : null;
+            const nextReview =
+              !reviewDate || Number.isNaN(reviewDate.getTime()) || reviewDate.getTime() <= Date.now()
+                ? 'Oggi'
+                : reviewDate.toLocaleDateString('it-IT', {
+                    day: '2-digit',
+                    month: 'short',
+                  });
+
+            return (
+              <div key={lesson.id} className="px-4 py-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5 text-sm truncate">
+                    <span className="font-mono text-xs text-[#5562C8] shrink-0">
+                      {String(lesson.order).padStart(2, '0')}
+                    </span>
+                    <span className="font-semibold text-[#171A2B] truncate">{lesson.title}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums text-[#555C78]">
+                    <span>Teoria {quizPct}%</span>
+                    <span className="text-[#9E4F7E]">Ear {earPct}%</span>
+                    {m && m.avgResponseMs > 0 && <span>{(m.avgResponseMs / 1000).toFixed(1)}s</span>}
+                    {!prog.unlocked ? (
+                      <span className="inline-flex items-center gap-0.5 font-sans text-[#7D85A2]">
+                        <Lock className="w-3 h-3" /> Bloccato
+                      </span>
+                    ) : (
+                      <span className={`font-sans ${SEAL_TEXT_STYLE[prog.seal]}`}>
+                        {prog.seal !== 'none' ? `· ${SEAL_LABELS[prog.seal]}` : `· Ripasso ${nextReview}`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {prog.unlocked ? (
+                  <button
+                    type="button"
+                    onClick={() => onStartPractice(lesson.id, quizPct > earPct + 10 ? 'ear' : 'quiz')}
+                    className="min-h-[40px] px-3 rounded-xl border border-[#DCE0F2] text-xs font-semibold text-[#5562C8] hover:bg-[#F1F3FB] shrink-0"
+                  >
+                    Allenati
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onStartPlacementExam(lesson.id)}
+                    className="inline-flex items-center gap-1 min-h-[40px] px-3 rounded-xl bg-[#171A2B] text-xs font-semibold text-white shrink-0"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Esame</span>
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-[#F8F9FD] border-b border-[#E5E8F4] text-xs font-semibold text-[#555C78]">
@@ -191,7 +255,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       </section>
 
       {/* Accuracy & Speed Trend Chart (Inline SVG) */}
-      <section className="rounded-3xl bg-white border border-[#E5E8F4] p-6 space-y-4">
+      <section className="rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-lg font-semibold text-[#171A2B]">
@@ -292,7 +356,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
       </section>
 
       {/* Session History List */}
-      <section className="rounded-3xl bg-white border border-[#E5E8F4] p-6 space-y-4">
+      <section className="rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-6 space-y-3 sm:space-y-4">
         <h2 className="font-display text-lg font-semibold text-[#171A2B]">Storico sessioni</h2>
 
         {sessions.length === 0 ? (
@@ -302,10 +366,10 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             {sessions.slice(0, 15).map((s) => (
               <div
                 key={s.id}
-                className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                className="py-3 sm:py-3.5 flex items-center justify-between gap-3"
               >
-                <div>
-                  <p className="text-sm font-semibold text-[#171A2B]">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#171A2B] truncate">
                     {getLessonById(s.topicId).title}
                   </p>
                   <p className="text-xs text-[#555C78] mt-0.5">
@@ -318,9 +382,9 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                     })}
                   </p>
                 </div>
-                <div className="flex items-center gap-4 font-mono tabular-nums text-xs sm:text-sm">
+                <div className="flex items-center gap-2.5 sm:gap-4 font-mono tabular-nums text-xs sm:text-sm shrink-0">
                   <span className="text-[#171A2B] font-semibold">{s.accuracyPct}%</span>
-                  <span className="text-[#9E4F7E]">{(s.avgResponseMs / 1000).toFixed(1)}s</span>
+                  <span className="text-[#9E4F7E] hidden sm:inline">{(s.avgResponseMs / 1000).toFixed(1)}s</span>
                   <span className="text-[#5562C8] font-semibold">{s.totalScore} pt</span>
                 </div>
               </div>
@@ -331,7 +395,7 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
 
       {/* Solfeggio Ritmico & Melodico Progress Matrix */}
       <section className="rounded-3xl bg-white border border-[#E5E8F4] overflow-hidden">
-        <div className="px-6 py-5 border-b border-[#EEF0FA] flex items-center justify-between gap-3">
+        <div className="px-4 py-4 sm:px-6 sm:py-5 border-b border-[#EEF0FA] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Music2 className="w-4 h-4 text-[#5562C8]" />
             <h2 className="font-display text-lg font-semibold text-[#171A2B]">
@@ -342,14 +406,49 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <button
               type="button"
               onClick={onOpenSolfeggio}
-              className="text-xs font-semibold text-[#5562C8] hover:underline"
+              className="text-xs font-semibold text-[#5562C8] hover:underline whitespace-nowrap"
             >
               Vai al Solfeggio
             </button>
           )}
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Compact Solfeggio List (zero horizontal scrolling) */}
+        <div className="md:hidden divide-y divide-[#F0F2FA]">
+          {SOLFEGGIO_MODULES.map((mod) => {
+            const p = solfeggioProg[mod.id];
+            const m = p.mastery;
+            return (
+              <div key={mod.id} className="px-4 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-sm truncate">
+                    <span className="font-mono text-xs text-[#5562C8] shrink-0">{mod.code}</span>
+                    <span className="font-semibold text-[#171A2B] truncate">{mod.title}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#555C78]">
+                    <span className="font-sans">{mod.courseType === 'rhythmic' ? 'Ritmico' : 'Melodico'}</span>
+                    <span>· {m ? `${m.bestAccuracyPct}%` : '—'}</span>
+                    {m && <span>· ±{m.bestMeanAbsDeltaMs}ms</span>}
+                  </div>
+                </div>
+                <div className="text-xs shrink-0">
+                  {!p.unlocked ? (
+                    <span className="inline-flex items-center gap-1 text-[#7D85A2]">
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Bloccato</span>
+                    </span>
+                  ) : (
+                    <span className={SEAL_TEXT_STYLE[m?.seal ?? 'none']}>
+                      {SEAL_LABELS[m?.seal ?? 'none']}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-[#F8F9FD] border-b border-[#E5E8F4] text-xs font-semibold text-[#555C78]">

@@ -195,27 +195,27 @@ export const FeedbackBox: React.FC<FeedbackBoxProps> = ({
   return (
     <section
       id="feedback-box"
-      className="rounded-3xl bg-white border border-[#E5E8F4] p-6 sm:p-8 space-y-6"
+      className="rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-8 space-y-4 sm:space-y-6"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
         <div>
-          <h2 className="font-display text-xl font-semibold text-[#171A2B]">
+          <h2 className="font-display text-lg sm:text-xl font-semibold text-[#171A2B]">
             Segnala un bug o invia un consiglio
           </h2>
-          <p className="mt-1 text-sm text-[#555C78]">
+          <p className="mt-1 text-xs sm:text-sm text-[#555C78] leading-snug sm:leading-relaxed">
             Hai trovato un errore in un esercizio, un problema audio su smartphone o vuoi proporre un nuovo argomento? Scrivi direttamente allo sviluppatore.
           </p>
         </div>
         <MessageSquarePlus className="w-6 h-6 text-[#5562C8] shrink-0 hidden sm:block" />
       </div>
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5 sm:space-y-4">
         {/* Category Switch */}
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
           <button
             type="button"
             onClick={() => setCategory('bug')}
-            className={`min-h-[44px] px-4 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
+            className={`min-h-[44px] px-2.5 sm:px-4 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap ${
               category === 'bug'
                 ? 'border-[#9E4F7E] bg-[#FDF6F9] text-[#9E4F7E]'
                 : 'border-[#DCE0F2] bg-white text-[#555C78] hover:text-[#171A2B]'
@@ -227,7 +227,7 @@ export const FeedbackBox: React.FC<FeedbackBoxProps> = ({
           <button
             type="button"
             onClick={() => setCategory('suggestion')}
-            className={`min-h-[44px] px-4 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
+            className={`min-h-[44px] px-2.5 sm:px-4 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap ${
               category === 'suggestion'
                 ? 'border-[#5562C8] bg-[#F4F6FD] text-[#5562C8]'
                 : 'border-[#DCE0F2] bg-white text-[#555C78] hover:text-[#171A2B]'
@@ -238,7 +238,7 @@ export const FeedbackBox: React.FC<FeedbackBoxProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
           <label className="block space-y-1.5">
             <span className="text-xs font-semibold text-[#555C78]">
               Sezione o argomento
@@ -351,7 +351,7 @@ export const FeedbackBox: React.FC<FeedbackBoxProps> = ({
 
       {/* User's Recent Local/Synced Reports */}
       {reports.length > 0 && (
-        <div className="pt-5 border-t border-[#EEF0FA] space-y-3">
+        <div className="pt-4 sm:pt-5 border-t border-[#EEF0FA] space-y-2.5 sm:space-y-3">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[#7D85A2]">
             Le tue segnalazioni recenti ({reports.length})
           </h3>
@@ -361,7 +361,7 @@ export const FeedbackBox: React.FC<FeedbackBoxProps> = ({
               return (
                 <div
                   key={item.id}
-                  className="rounded-2xl border border-[#EEF0FA] bg-[#FAFBFD] px-4 py-3 text-xs space-y-1"
+                  className="rounded-2xl border border-[#EEF0FA] bg-[#FAFBFD] px-3.5 py-2.5 sm:px-4 sm:py-3 text-xs space-y-1"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 font-semibold text-[#171A2B]">

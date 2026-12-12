@@ -37,12 +37,18 @@ import {
 } from '../src/shared/learningEngine.ts';
 import {
   SOLFEGGIO_MODULES,
+  computeAutoLatencyCompensation,
   computeSolfeggioProgression,
   evaluateSolfeggioPerformance,
   generateSolfeggioExercise,
+  inferVocalOctaveShift,
+  midiToItalianNoteNameOnly,
 } from '../src/shared/solfeggioEngine.ts';
 import { detectPitchYin } from '../src/engine/solfeggioAudioEngine.ts';
-import type { CapturedPerformanceEvent } from '../src/shared/solfeggioTypes.ts';
+import type {
+  CapturedPerformanceEvent,
+  CapturedPitchFrame,
+} from '../src/shared/solfeggioTypes.ts';
 import type {
   AnswerRecord,
   PracticeMode,
@@ -2166,6 +2172,271 @@ async function main() {
     assert.equal(ex1.firstNoteMidi, 60);
     assert.equal(ex3.barsCount, 8);
     assert.ok(ex3.tonicMidi !== null && ex3.firstNoteMidi !== null);
+  });
+
+  await runTest('detectPitchYin accurately tracks male bass/baritone voices with strong 2nd harmonics (no octave-up error)', () => {
+    const sampleRate = 44100;
+    const n = 4096;
+    const cases: Array<{ label: string; hz: number; expectedMidi: number }> = [
+      { label: 'Sol2 (basso)', hz: 98.0, expectedMidi: 43 },
+      { label: 'Do3 (baritono)', hz: 130.8128, expectedMidi: 48 },
+      { label: 'Sol3 (tenore)', hz: 196.0, expectedMidi: 55 },
+      { label: 'Do4 (soprano)', hz: 261.6256, expectedMidi: 60 },
+    ];
+
+    for (const c of cases) {
+      const buf = new Float32Array(n);
+      // Simulate real singing voice: weaker fundamental + strong 2nd & 3rd harmonics
+      for (let i = 0; i < n; i++) {
+        const t = i / sampleRate;
+        buf[i] =
+          0.35 * Math.sin(2 * Math.PI * c.hz * t) +
+          0.85 * Math.sin(2 * Math.PI * c.hz * 2 * t + 0.4) +
+          0.5 * Math.sin(2 * Math.PI * c.hz * 3 * t + 0.9);
+      }
+      const detected = detectPitchYin(buf, sampleRate);
+      assert.ok(detected !== null, `Expected pitch detection for ${c.label}`);
+      assert.equal(
+        detected.midi,
+        c.expectedMidi,
+        `Expected MIDI ${c.expectedMidi} for ${c.label}, got ${detected.midi} (${detected.frequencyHz.toFixed(1)}Hz)`,
+      );
+      assert.ok(
+        Math.abs(detected.centsOff) <= 15,
+        `Expected centsOff within ±15c for ${c.label}, got ${detected.centsOff}`,
+      );
+    }
+  });
+
+  await runTest('Vocal melodic evaluation scores male-voice singing (-8va, vibrato, consonant lead-in, portamento) accurately in free vs strict octave modes', () => {
+    const exM = generateSolfeggioExercise({ moduleId: 'melodico-1', seed: 101, bpm: 72 });
+    const sounded = exM.events.filter((e) => e.requiresOnset && e.expectedMidi !== null);
+    assert.ok(sounded.length >= 4);
+
+    // Synthesize 60fps (~16.7ms) continuous vocal pitch frames sung 1 octave lower (-12 semitones)
+    // with 35ms consonant lead-in, 2-frame portamento glide, and ±24c vibrato
+    const pitchFrames: CapturedPitchFrame[] = [];
+    for (const ev of sounded) {
+      const sungMidi = (ev.expectedMidi ?? 60) - 12;
+      const startMs = ev.expectedMs + 35; // natural vocal attack / consonant
+      const endMs = ev.endMs - 25;
+      let frameIdx = 0;
+      for (let t = startMs; t <= endMs; t += 17) {
+        // First 2 frames simulate portamento glide 1 semitone off
+        const isGlide = frameIdx < 2;
+        const midi = isGlide ? sungMidi - 1 : sungMidi;
+        const vibratoCents = Math.round(24 * Math.sin(frameIdx * 0.9));
+        pitchFrames.push({
+          timestampMs: t,
+          midi,
+          frequencyHz: midiToFrequency(midi),
+          centsOff: isGlide ? 0 : vibratoCents,
+          clarity: 0.88,
+          rms: 0.045,
+        });
+        frameIdx += 1;
+      }
+    }
+
+    // Free octave mode (default for singing): male voice 1 octave lower must pass cleanly with Gold
+    const freeEval = evaluateSolfeggioPerformance(exM, [], {
+      inputMode: 'mic',
+      allowOctaveEquivalent: true,
+      pitchFrames,
+    });
+    assert.equal(freeEval.pitchAccuracyPct, 100, `Expected 100% pitch accuracy, got ${freeEval.pitchAccuracyPct}%`);
+    assert.equal(freeEval.missedCount, 0);
+    assert.equal(freeEval.wrongPitchCount, 0);
+    assert.equal(freeEval.octaveMismatchCount, 0);
+    assert.ok(freeEval.overallAccuracyPct >= 90, `Expected >=90% overall, got ${freeEval.overallAccuracyPct}%`);
+    assert.equal(freeEval.earnedSeal, 'gold');
+
+    // Strict octave mode: same singing must be flagged explicitly as octave mismatch
+    const strictEval = evaluateSolfeggioPerformance(exM, [], {
+      inputMode: 'mic',
+      allowOctaveEquivalent: false,
+      pitchFrames,
+    });
+    assert.equal(strictEval.octaveMismatchCount, sounded.length);
+    assert.equal(strictEval.wrongPitchCount, sounded.length);
+    const soundedBeats = strictEval.beatResults.filter((b) => b.requiresOnset);
+    assert.ok(
+      soundedBeats.every((b) => b.feedbackLabel.includes('Ottava diversa')),
+      'Expected explicit Ottava diversa feedback in strict octave mode',
+    );
+  });
+
+  await runTest('Vocal melodic evaluation ignores brief room reverb on rests but penalizes sustained singing on rests', () => {
+    // Pick a melodic exercise that has at least one rest
+    let exWithRest = generateSolfeggioExercise({ moduleId: 'melodico-2', seed: 202, bpm: 72 });
+    for (let s = 200; s < 240; s++) {
+      const candidate = generateSolfeggioExercise({ moduleId: 'melodico-2', seed: s, bpm: 72 });
+      if (candidate.events.some((e) => e.isRest && e.durationMs >= 400)) {
+        exWithRest = candidate;
+        break;
+      }
+    }
+    const restEvent = exWithRest.events.find((e) => e.isRest && e.durationMs >= 400);
+    assert.ok(restEvent, 'Expected a melodic-2 exercise containing a rest');
+
+    const baseFrames: CapturedPitchFrame[] = [];
+    for (const ev of exWithRest.events) {
+      if (!ev.requiresOnset || ev.expectedMidi === null) continue;
+      for (let t = ev.expectedMs + 30; t <= ev.endMs - 30; t += 17) {
+        baseFrames.push({
+          timestampMs: t,
+          midi: ev.expectedMidi - 12,
+          frequencyHz: midiToFrequency(ev.expectedMidi - 12),
+          centsOff: 0,
+          clarity: 0.9,
+          rms: 0.05,
+        });
+      }
+    }
+
+    // 2 brief room-reverb frames near start of rest should NOT fail the rest
+    const reverbFrames: CapturedPitchFrame[] = [
+      ...baseFrames,
+      {
+        timestampMs: restEvent.expectedMs + 40,
+        midi: 48,
+        frequencyHz: midiToFrequency(48),
+        centsOff: 0,
+        clarity: 0.72,
+        rms: 0.018,
+      },
+      {
+        timestampMs: restEvent.expectedMs + 57,
+        midi: 48,
+        frequencyHz: midiToFrequency(48),
+        centsOff: 0,
+        clarity: 0.7,
+        rms: 0.016,
+      },
+    ];
+    const reverbEval = evaluateSolfeggioPerformance(exWithRest, [], {
+      inputMode: 'mic',
+      allowOctaveEquivalent: true,
+      pitchFrames: reverbFrames,
+    });
+    assert.equal(reverbEval.extraOnRestCount, 0);
+
+    // Sustained singing through core of rest (10 frames) MUST trigger extra-on-rest
+    const sungRestFrames: CapturedPitchFrame[] = [...baseFrames];
+    for (let i = 0; i < 10; i++) {
+      sungRestFrames.push({
+        timestampMs: restEvent.expectedMs + 130 + i * 17,
+        midi: 48,
+        frequencyHz: midiToFrequency(48),
+        centsOff: 0,
+        clarity: 0.88,
+        rms: 0.045,
+      });
+    }
+    const sungRestEval = evaluateSolfeggioPerformance(exWithRest, [], {
+      inputMode: 'mic',
+      allowOctaveEquivalent: true,
+      pitchFrames: sungRestFrames,
+    });
+    assert.ok(
+      sungRestEval.extraOnRestCount >= 1,
+      `Expected extraOnRestCount >= 1 for sustained singing on rest, got ${sungRestEval.extraOnRestCount}`,
+    );
+  });
+
+  await runTest('Automatic vocal register detection adapts silently between child/soprano (0) and male (-12) voices, and detects soft high children voices', () => {
+    const exM = generateSolfeggioExercise({ moduleId: 'melodico-1', seed: 101, bpm: 72 });
+    const sounded = exM.events.filter((e) => e.requiresOnset && e.expectedMidi !== null);
+
+    // 1. Male baritone singing 1 octave lower (-12)
+    const maleFrames: CapturedPitchFrame[] = [];
+    for (const ev of sounded) {
+      for (let t = ev.expectedMs + 40; t <= ev.endMs - 40; t += 20) {
+        maleFrames.push({
+          timestampMs: t,
+          midi: (ev.expectedMidi ?? 60) - 12,
+          frequencyHz: midiToFrequency((ev.expectedMidi ?? 60) - 12),
+          centsOff: 5,
+          clarity: 0.9,
+          rms: 0.04,
+        });
+      }
+    }
+    assert.equal(inferVocalOctaveShift(maleFrames, exM), -12);
+
+    // 2. Young child singing 1 octave higher (+12, Do5-Sol5) softly
+    const childFrames: CapturedPitchFrame[] = [];
+    for (const ev of sounded) {
+      for (let t = ev.expectedMs + 40; t <= ev.endMs - 40; t += 20) {
+        childFrames.push({
+          timestampMs: t,
+          midi: (ev.expectedMidi ?? 60) + 12,
+          frequencyHz: midiToFrequency((ev.expectedMidi ?? 60) + 12),
+          centsOff: -12,
+          clarity: 0.86,
+          rms: 0.008,
+        });
+      }
+    }
+    assert.equal(inferVocalOctaveShift(childFrames, exM), 0);
+
+    // Soft child voice (Do5 & Do6 at low RMS ~0.008) must be tracked cleanly by YIN
+    const sr = 44100;
+    for (const [hz, expectedMidi] of [
+      [523.251, 72], // Do5
+      [1046.502, 84], // Do6
+    ] as const) {
+      const buf = new Float32Array(4096);
+      for (let i = 0; i < buf.length; i++) {
+        buf[i] = 0.011 * Math.sin((2 * Math.PI * hz * i) / sr);
+      }
+      const det = detectPitchYin(buf, sr);
+      assert.ok(det !== null, `Expected soft child voice detection at ${hz}Hz`);
+      assert.equal(det.midi, expectedMidi);
+    }
+
+    assert.equal(midiToItalianNoteNameOnly(60), 'Do');
+    assert.equal(midiToItalianNoteNameOnly(48), 'Do');
+    assert.equal(midiToItalianNoteNameOnly(70), 'Si♭');
+  });
+
+  await runTest('Automatic hardware latency compensation fixes steady Bluetooth delay without excusing erratic timing', () => {
+    const exR = generateSolfeggioExercise({ moduleId: 'ritmico-1', seed: 101, bpm: 72 });
+    const sounded = exR.events.filter((e) => e.requiresOnset);
+
+    // Steady +120ms Bluetooth delay (stdDev ~0ms) -> auto-compensated cleanly
+    const steadyDelayed: CapturedPerformanceEvent[] = sounded.map((e, i) => ({
+      id: `auto_${i}`,
+      timestampMs: e.expectedMs + 120,
+      source: 'mic',
+      detectedMidi: null,
+    }));
+    const rawSteady = evaluateSolfeggioPerformance(exR, steadyDelayed, {
+      inputMode: 'mic',
+      latencyOffsetMs: 0,
+    });
+    const autoOffset = computeAutoLatencyCompensation(rawSteady, 0);
+    assert.ok(autoOffset !== null && Math.abs(autoOffset - 120) <= 5);
+
+    const autoFixed = evaluateSolfeggioPerformance(exR, steadyDelayed, {
+      inputMode: 'mic',
+      latencyOffsetMs: autoOffset!,
+    });
+    assert.equal(autoFixed.overallAccuracyPct, 100);
+    assert.equal(autoFixed.earnedSeal, 'gold');
+
+    // Erratic human timing alternating -110ms and +190ms (high stdDev) -> must NOT auto-compensate
+    const erratic: CapturedPerformanceEvent[] = sounded.map((e, i) => ({
+      id: `err_${i}`,
+      timestampMs: e.expectedMs + (i % 2 === 0 ? -100 : 210),
+      source: 'mic',
+      detectedMidi: null,
+    }));
+    const rawErratic = evaluateSolfeggioPerformance(exR, erratic, {
+      inputMode: 'mic',
+      latencyOffsetMs: 0,
+    });
+    assert.equal(computeAutoLatencyCompensation(rawErratic, 0), null);
   });
 
   // Summary output

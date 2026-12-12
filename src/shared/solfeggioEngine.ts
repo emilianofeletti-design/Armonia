@@ -4,8 +4,10 @@ import type { MasterySeal } from './types';
 import type {
   BeatEvaluationStatus,
   CapturedPerformanceEvent,
+  CapturedPitchFrame,
   EvaluatedBeatResult,
   ExpectedBeatEvent,
+  MelodicVoiceOctaveShift,
   SolfeggioCourseType,
   SolfeggioEvaluationResult,
   SolfeggioExercise,
@@ -253,6 +255,12 @@ export function midiToItalianLabel(midi: number | null): string {
   const pc = ((rounded % 12) + 12) % 12;
   const octave = Math.floor(rounded / 12) - 1;
   return `${CHROMATIC_NOTES[pc].italianSharp}${octave}`;
+}
+
+/** Returns the Italian note name without octave digit (e.g. "Do", "Sol", "Si♭") for child-friendly display. */
+export function midiToItalianNoteNameOnly(midi: number | null): string {
+  if (midi === null || !Number.isFinite(midi)) return '—';
+  return midiToItalianLabel(midi).replace(/-?\d+$/, '');
 }
 
 function getPitchSpelling(midi: number): PitchSpelling {
@@ -858,6 +866,482 @@ export function computeSolfeggioSeal(
   return 'bronze';
 }
 
+const VOCAL_PERFECT_MS = 100;
+const VOCAL_GOOD_MS = 190;
+
+function computeMedian(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0
+    ? Math.round((sorted[mid - 1] + sorted[mid]) / 2)
+    : Math.round(sorted[mid]);
+}
+
+function pitchClassOf(midi: number): number {
+  return ((Math.round(midi) % 12) + 12) % 12;
+}
+
+/**
+ * Continuous pitch-contour evaluator for sung / acoustic melodic solfeggio via microphone.
+ * Evaluates sustained vowel intonation inside each note's core window (immune to consonants,
+ * portamento glides, vibrato peaks, metronome transients, repeated notes, and octave shifts).
+ */
+function evaluateVocalMelodicPerformance(
+  exercise: SolfeggioExercise,
+  capturedEvents: CapturedPerformanceEvent[],
+  pitchFrames: CapturedPitchFrame[],
+  options: {
+    inputMode: SolfeggioInputMode;
+    allowOctaveEquivalent: boolean;
+    latencyOffsetMs: number;
+  },
+): SolfeggioEvaluationResult {
+  const { allowOctaveEquivalent, latencyOffsetMs } = options;
+
+  const adjustedFrames = pitchFrames
+    .filter((f) => Number.isFinite(f.timestampMs) && Number.isFinite(f.midi))
+    .map((f) => ({
+      ...f,
+      adjustedMs: f.timestampMs - latencyOffsetMs,
+    }))
+    .filter((f) => f.adjustedMs >= -300 && f.adjustedMs <= exercise.totalDurationMs + 350)
+    .sort((a, b) => a.adjustedMs - b.adjustedMs);
+
+  const adjustedOnsets = capturedEvents
+    .filter((c) => Number.isFinite(c.timestampMs))
+    .map((c) => ({
+      ...c,
+      adjustedMs: c.timestampMs - latencyOffsetMs,
+    }))
+    .sort((a, b) => a.adjustedMs - b.adjustedMs);
+
+  const onsetExpected = exercise.events.filter((e) => e.requiresOnset);
+  const beatResults: EvaluatedBeatResult[] = [];
+  let perfectCount = 0;
+  let goodCount = 0;
+  let earlyCount = 0;
+  let lateCount = 0;
+  let missedCount = 0;
+  let wrongPitchCount = 0;
+  let octaveMismatchCount = 0;
+  let extraOnRestCount = 0;
+  let matchedCount = 0;
+  let timingScoreSum = 0;
+  let pitchCorrectCount = 0;
+  const matchedAbsDeltas: number[] = [];
+  const matchedSignedDeltas: number[] = [];
+
+  let prevSoundedExpectedMidi: number | null = null;
+  let prevWasRest = true;
+
+  for (const ev of exercise.events) {
+    if (ev.isRest) {
+      prevWasRest = true;
+      const restCoreStart = ev.expectedMs + 130;
+      const restCoreEnd = ev.endMs - 90;
+      const voicedInRest =
+        restCoreEnd > restCoreStart
+          ? adjustedFrames.filter(
+              (f) =>
+                f.adjustedMs >= restCoreStart &&
+                f.adjustedMs <= restCoreEnd &&
+                f.clarity >= 0.76,
+            )
+          : [];
+      const hasSingingInRest = voicedInRest.length >= 7;
+      if (hasSingingInRest) {
+        extraOnRestCount += 1;
+      }
+      beatResults.push({
+        expectedIndex: ev.index,
+        barIndex: ev.barIndex,
+        requiresOnset: false,
+        isRest: true,
+        isTiedContinuation: false,
+        expectedMs: ev.expectedMs,
+        expectedMidi: null,
+        expectedLabel: 'Pausa',
+        matchedTimestampMs: null,
+        deltaMs: null,
+        detectedMidi: null,
+        detectedLabel: null,
+        centsOff: null,
+        status: hasSingingInRest ? 'extra-on-rest' : 'rest-ok',
+        feedbackLabel: hasSingingInRest ? 'Voce su pausa' : 'Pausa rispettata',
+        timingScore: hasSingingInRest ? 0 : 100,
+        pitchCorrect: !hasSingingInRest,
+      });
+      continue;
+    }
+
+    if (ev.isTiedContinuation) {
+      beatResults.push({
+        expectedIndex: ev.index,
+        barIndex: ev.barIndex,
+        requiresOnset: false,
+        isRest: false,
+        isTiedContinuation: true,
+        expectedMs: ev.expectedMs,
+        expectedMidi: ev.expectedMidi,
+        expectedLabel: ev.noteLabel,
+        matchedTimestampMs: null,
+        deltaMs: null,
+        detectedMidi: null,
+        detectedLabel: null,
+        centsOff: null,
+        status: 'tie-hold',
+        feedbackLabel: 'Tenuta su legatura',
+        timingScore: 100,
+        pitchCorrect: true,
+      });
+      continue;
+    }
+
+    const dur = ev.durationMs;
+    const coreLeadIn = Math.min(130, Math.round(dur * 0.2));
+    const coreTailTrim = Math.min(70, Math.round(dur * 0.12));
+    const coreStart = ev.expectedMs + coreLeadIn;
+    const coreEnd = Math.max(coreStart + 80, ev.endMs - coreTailTrim);
+
+    let noteFrames = adjustedFrames.filter(
+      (f) => f.adjustedMs >= coreStart && f.adjustedMs <= coreEnd,
+    );
+    if (noteFrames.length < 2) {
+      noteFrames = adjustedFrames.filter(
+        (f) => f.adjustedMs >= ev.expectedMs - 40 && f.adjustedMs <= ev.endMs + 40,
+      );
+    }
+
+    if (noteFrames.length < 2) {
+      missedCount += 1;
+      prevSoundedExpectedMidi = ev.expectedMidi;
+      prevWasRest = false;
+      beatResults.push({
+        expectedIndex: ev.index,
+        barIndex: ev.barIndex,
+        requiresOnset: true,
+        isRest: false,
+        isTiedContinuation: false,
+        expectedMs: ev.expectedMs,
+        expectedMidi: ev.expectedMidi,
+        expectedLabel: ev.noteLabel,
+        matchedTimestampMs: null,
+        deltaMs: null,
+        detectedMidi: null,
+        detectedLabel: null,
+        centsOff: null,
+        status: 'missed',
+        feedbackLabel: 'Mancata',
+        timingScore: 0,
+        pitchCorrect: false,
+      });
+      continue;
+    }
+
+    // Group frames by pitch class (when octave-equivalent) or exact MIDI (when strict octave)
+    const groupKeyOf = (midi: number): number =>
+      allowOctaveEquivalent ? pitchClassOf(midi) : Math.round(midi);
+
+    const groupWeights = new Map<number, number>();
+    const groupFrames = new Map<number, typeof noteFrames>();
+    for (const f of noteFrames) {
+      const key = groupKeyOf(f.midi);
+      const weight = f.clarity * Math.max(0.25, Math.min(1.0, f.rms * 16));
+      groupWeights.set(key, (groupWeights.get(key) ?? 0) + weight);
+      const arr = groupFrames.get(key);
+      if (arr) arr.push(f);
+      else groupFrames.set(key, [f]);
+    }
+
+    let winningKey = 0;
+    let bestWeight = -1;
+    for (const [k, w] of groupWeights.entries()) {
+      if (w > bestWeight) {
+        bestWeight = w;
+        winningKey = k;
+      }
+    }
+
+    const winningList = groupFrames.get(winningKey) ?? noteFrames;
+    // Find most frequent exact MIDI within winning group so we display exact heard octave (e.g. Do3)
+    const midiCounts = new Map<number, number>();
+    for (const f of winningList) {
+      const rounded = Math.round(f.midi);
+      midiCounts.set(rounded, (midiCounts.get(rounded) ?? 0) + 1);
+    }
+    let dominantMidi = Math.round(winningList[0].midi);
+    let bestMidiCount = -1;
+    for (const [m, cnt] of midiCounts.entries()) {
+      if (cnt > bestMidiCount) {
+        bestMidiCount = cnt;
+        dominantMidi = m;
+      }
+    }
+
+    const medianCentsOff = computeMedian(winningList.map((f) => f.centsOff));
+    const expectedMidi = ev.expectedMidi;
+    const isSamePitchClass =
+      expectedMidi !== null && pitchClassOf(dominantMidi) === pitchClassOf(expectedMidi);
+    const isExactMidi = expectedMidi !== null && dominantMidi === expectedMidi;
+    const centsOk = Math.abs(medianCentsOff) <= 48;
+
+    const noteMatch =
+      expectedMidi === null
+        ? true
+        : allowOctaveEquivalent
+          ? isSamePitchClass
+          : isExactMidi;
+    const pitchCorrect = noteMatch && centsOk;
+    const isOctaveOnlyMismatch =
+      expectedMidi !== null &&
+      !allowOctaveEquivalent &&
+      isSamePitchClass &&
+      !isExactMidi &&
+      centsOk;
+
+    if (isOctaveOnlyMismatch) {
+      octaveMismatchCount += 1;
+    }
+
+    // Estimate vocal attack / entry timing around ev.expectedMs
+    const isRepeatedPitch =
+      !prevWasRest &&
+      prevSoundedExpectedMidi !== null &&
+      expectedMidi !== null &&
+      pitchClassOf(prevSoundedExpectedMidi) === pitchClassOf(expectedMidi);
+
+    const entryWindowStart = ev.expectedMs - 210;
+    const entryWindowEnd = Math.min(ev.endMs, ev.expectedMs + Math.max(260, Math.round(dur * 0.55)));
+    let detectedEntryMs: number | null = null;
+
+    if (isRepeatedPitch) {
+      // Check discrete onset near beat first
+      const nearestOnset = adjustedOnsets
+        .filter((o) => o.adjustedMs >= entryWindowStart && o.adjustedMs <= entryWindowEnd)
+        .sort((a, b) => Math.abs(a.adjustedMs - ev.expectedMs) - Math.abs(b.adjustedMs - ev.expectedMs))[0];
+      if (nearestOnset) {
+        detectedEntryMs = nearestOnset.adjustedMs;
+      } else {
+        // Look for a brief silence gap or vocal articulation dip near ev.expectedMs
+        const localFrames = adjustedFrames.filter(
+          (f) => f.adjustedMs >= entryWindowStart && f.adjustedMs <= entryWindowEnd,
+        );
+        for (let i = 1; i < localFrames.length; i++) {
+          if (localFrames[i].adjustedMs - localFrames[i - 1].adjustedMs >= 32) {
+            detectedEntryMs = localFrames[i].adjustedMs;
+            break;
+          }
+        }
+        if (detectedEntryMs === null && localFrames.length >= 4) {
+          let minRms = Infinity;
+          let minIdx = -1;
+          for (let i = 1; i < localFrames.length - 1; i++) {
+            if (localFrames[i].rms < minRms) {
+              minRms = localFrames[i].rms;
+              minIdx = i;
+            }
+          }
+          const peakRms = Math.max(...localFrames.map((f) => f.rms));
+          if (minIdx > 0 && minRms < peakRms * 0.78) {
+            detectedEntryMs = localFrames[minIdx + 1].adjustedMs;
+          }
+        }
+        // Smooth legato repeated note sung right through the beat -> credit clean timing
+        if (detectedEntryMs === null) {
+          detectedEntryMs = ev.expectedMs;
+        }
+      }
+    } else {
+      // New pitch or entry after rest: find first frame of winning pitch group entering this note
+      const searchFrames = adjustedFrames.filter(
+        (f) => f.adjustedMs >= entryWindowStart && f.adjustedMs <= entryWindowEnd,
+      );
+      for (let i = 0; i < searchFrames.length; i++) {
+        const f = searchFrames[i];
+        if (groupKeyOf(f.midi) !== winningKey) continue;
+        // Confirm it's genuinely entering (either first frame in window, preceded by silence >= 45ms,
+        // or preceded by a different pitch group)
+        if (i === 0) {
+          // Verify there isn't an unbroken stream of this exact same pitch from much earlier
+          const earlierSame = adjustedFrames.some(
+            (e) =>
+              e.adjustedMs >= ev.expectedMs - 340 &&
+              e.adjustedMs < entryWindowStart &&
+              groupKeyOf(e.midi) === winningKey,
+          );
+          if (!earlierSame || ev.index === 0 || prevWasRest) {
+            detectedEntryMs = f.adjustedMs;
+            break;
+          }
+        } else {
+          const prevF = searchFrames[i - 1];
+          const gapMs = f.adjustedMs - prevF.adjustedMs;
+          if (gapMs >= 45 || groupKeyOf(prevF.midi) !== winningKey) {
+            detectedEntryMs = f.adjustedMs;
+            break;
+          }
+        }
+      }
+      if (detectedEntryMs === null) {
+        detectedEntryMs = winningList[0].adjustedMs;
+      }
+    }
+
+    const deltaMs = Math.round(detectedEntryMs - ev.expectedMs);
+    const absDelta = Math.abs(deltaMs);
+    matchedCount += 1;
+    matchedAbsDeltas.push(absDelta);
+    matchedSignedDeltas.push(deltaMs);
+
+    let timingStatus: BeatEvaluationStatus;
+    let timingScore: number;
+    if (absDelta <= VOCAL_PERFECT_MS) {
+      timingStatus = 'perfect';
+      timingScore = 100;
+      perfectCount += 1;
+    } else if (absDelta <= VOCAL_GOOD_MS) {
+      timingStatus = 'good';
+      timingScore = 82;
+      goodCount += 1;
+    } else if (deltaMs < 0) {
+      timingStatus = 'early';
+      timingScore = 52;
+      earlyCount += 1;
+    } else {
+      timingStatus = 'late';
+      timingScore = 52;
+      lateCount += 1;
+    }
+
+    if (pitchCorrect) {
+      pitchCorrectCount += 1;
+    } else {
+      wrongPitchCount += 1;
+    }
+
+    const finalStatus: BeatEvaluationStatus = pitchCorrect ? timingStatus : 'wrong-pitch';
+    const deltaSign = deltaMs >= 0 ? `+${deltaMs}ms` : `${deltaMs}ms`;
+    const detectedLabel = midiToItalianLabel(dominantMidi);
+    const octaveNoteSuffix =
+      expectedMidi !== null && dominantMidi !== expectedMidi ? `${detectedLabel} · ` : '';
+
+    let feedbackLabel: string;
+    if (isOctaveOnlyMismatch) {
+      feedbackLabel = `Ottava diversa: ${detectedLabel} (attesa ${ev.noteLabel})`;
+    } else if (!pitchCorrect) {
+      feedbackLabel = `Intonazione ${detectedLabel} (attesa ${ev.noteLabel}) · ${deltaSign}`;
+    } else if (timingStatus === 'perfect') {
+      feedbackLabel = `Perfetto (${octaveNoteSuffix}${deltaSign})`;
+    } else if (timingStatus === 'good') {
+      feedbackLabel = `A tempo (${octaveNoteSuffix}${deltaSign})`;
+    } else if (timingStatus === 'early') {
+      feedbackLabel = `Anticipo (${octaveNoteSuffix}${deltaSign})`;
+    } else {
+      feedbackLabel = `Ritardo (${octaveNoteSuffix}${deltaSign})`;
+    }
+
+    timingScoreSum += timingScore;
+    prevSoundedExpectedMidi = expectedMidi;
+    prevWasRest = false;
+
+    beatResults.push({
+      expectedIndex: ev.index,
+      barIndex: ev.barIndex,
+      requiresOnset: true,
+      isRest: false,
+      isTiedContinuation: false,
+      expectedMs: ev.expectedMs,
+      expectedMidi: ev.expectedMidi,
+      expectedLabel: ev.noteLabel,
+      matchedTimestampMs: Math.round(detectedEntryMs),
+      deltaMs,
+      detectedMidi: dominantMidi,
+      detectedLabel,
+      centsOff: medianCentsOff,
+      status: finalStatus,
+      feedbackLabel,
+      timingScore,
+      pitchCorrect,
+    });
+  }
+
+  const soundedCount = Math.max(1, onsetExpected.length);
+  const rawTimingPct = Math.round(timingScoreSum / soundedCount);
+  const extraPenalty = extraOnRestCount * 6;
+  const timingAccuracyPct = Math.max(0, Math.min(100, rawTimingPct - extraPenalty));
+  const pitchAccuracyPct = Math.max(0, Math.min(100, Math.round((pitchCorrectCount / soundedCount) * 100)));
+  const overallAccuracyPct = Math.round(timingAccuracyPct * 0.4 + pitchAccuracyPct * 0.6);
+
+  const meanAbsDeltaMs =
+    matchedAbsDeltas.length > 0
+      ? Math.round(matchedAbsDeltas.reduce((acc, v) => acc + v, 0) / matchedAbsDeltas.length)
+      : 0;
+
+  const meanSignedDeltaMs =
+    matchedSignedDeltas.length > 0
+      ? Math.round(
+          matchedSignedDeltas.reduce((acc, v) => acc + v, 0) / matchedSignedDeltas.length,
+        )
+      : 0;
+
+  const deltaStdDevMs =
+    matchedSignedDeltas.length > 1
+      ? Math.round(
+          Math.sqrt(
+            matchedSignedDeltas.reduce(
+              (acc, v) => acc + (v - meanSignedDeltaMs) ** 2,
+              0,
+            ) / matchedSignedDeltas.length,
+          ),
+        )
+      : 0;
+
+  const earnedSeal = computeSolfeggioSeal(overallAccuracyPct, meanAbsDeltaMs, 1);
+
+  const tempoFactor = 0.85 + (exercise.bpm - 50) / 160;
+  const baseXp =
+    overallAccuracyPct < 40
+      ? Math.max(10, Math.round(soundedCount * 1.5))
+      : Math.max(
+          20,
+          Math.round(soundedCount * 9 * (overallAccuracyPct / 100) * tempoFactor * 1.2),
+        );
+
+  const qualifiesForStreak = soundedCount >= 5 && overallAccuracyPct >= 70;
+
+  return {
+    exerciseId: exercise.id,
+    moduleId: exercise.moduleId,
+    courseType: exercise.courseType,
+    bpm: exercise.bpm,
+    inputMode: options.inputMode,
+    allowOctaveEquivalent,
+    latencyOffsetMs,
+    soundedCount,
+    matchedCount,
+    perfectCount,
+    goodCount,
+    earlyCount,
+    lateCount,
+    missedCount,
+    wrongPitchCount,
+    octaveMismatchCount,
+    extraOnRestCount,
+    unmatchedExtraHits: 0,
+    timingAccuracyPct,
+    pitchAccuracyPct,
+    overallAccuracyPct,
+    meanAbsDeltaMs,
+    meanSignedDeltaMs,
+    deltaStdDevMs,
+    earnedSeal,
+    baseXp,
+    qualifiesForStreak,
+    beatResults,
+  };
+}
+
 export function evaluateSolfeggioPerformance(
   exercise: SolfeggioExercise,
   capturedEvents: CapturedPerformanceEvent[],
@@ -865,12 +1349,27 @@ export function evaluateSolfeggioPerformance(
     inputMode: SolfeggioInputMode;
     allowOctaveEquivalent?: boolean;
     latencyOffsetMs?: number;
+    pitchFrames?: CapturedPitchFrame[];
   },
 ): SolfeggioEvaluationResult {
   const allowOctaveEquivalent = options.allowOctaveEquivalent ?? true;
   const latencyOffsetMs = Number.isFinite(options.latencyOffsetMs)
     ? Math.max(-280, Math.min(320, Number(options.latencyOffsetMs)))
     : 0;
+
+  // Use continuous pitch-contour evaluation for sung / acoustic melodic solfeggio via microphone
+  if (
+    exercise.courseType === 'melodic' &&
+    options.inputMode === 'mic' &&
+    options.pitchFrames &&
+    options.pitchFrames.length > 0
+  ) {
+    return evaluateVocalMelodicPerformance(exercise, capturedEvents, options.pitchFrames, {
+      inputMode: options.inputMode,
+      allowOctaveEquivalent,
+      latencyOffsetMs,
+    });
+  }
 
   // Normalize captured timestamps using calibrated latency offset
   const adjustedCaptured = capturedEvents
@@ -970,6 +1469,7 @@ export function evaluateSolfeggioPerformance(
   let lateCount = 0;
   let missedCount = 0;
   let wrongPitchCount = 0;
+  let octaveMismatchCount = 0;
   let timingScoreSum = 0;
   let pitchCorrectCount = 0;
   const matchedAbsDeltas: number[] = [];
@@ -1074,20 +1574,24 @@ export function evaluateSolfeggioPerformance(
 
     // Melodic pitch check
     let pitchCorrect = true;
+    let isOctaveOnlyMismatch = false;
     if (exercise.courseType === 'melodic' && ev.expectedMidi !== null) {
       if (match.detectedMidi === null || !Number.isFinite(match.detectedMidi)) {
         pitchCorrect = false;
       } else {
-        const expectedPc = ((ev.expectedMidi % 12) + 12) % 12;
-        const detectedPc = ((Math.round(match.detectedMidi) % 12) + 12) % 12;
-        const noteMatch = allowOctaveEquivalent
-          ? expectedPc === detectedPc
-          : Math.round(match.detectedMidi) === ev.expectedMidi;
+        const expectedPc = pitchClassOf(ev.expectedMidi);
+        const detectedPc = pitchClassOf(match.detectedMidi);
+        const isExactMidi = Math.round(match.detectedMidi) === ev.expectedMidi;
+        const noteMatch = allowOctaveEquivalent ? expectedPc === detectedPc : isExactMidi;
         const centsOk =
           match.centsOff === null ||
           match.centsOff === undefined ||
           Math.abs(match.centsOff) <= 45;
         pitchCorrect = noteMatch && centsOk;
+        isOctaveOnlyMismatch = !allowOctaveEquivalent && expectedPc === detectedPc && !isExactMidi && centsOk;
+        if (isOctaveOnlyMismatch) {
+          octaveMismatchCount += 1;
+        }
       }
     }
 
@@ -1103,7 +1607,9 @@ export function evaluateSolfeggioPerformance(
       match.detectedMidi !== null ? midiToItalianLabel(match.detectedMidi) : null;
 
     let feedbackLabel: string;
-    if (!pitchCorrect) {
+    if (isOctaveOnlyMismatch && detectedLabel) {
+      feedbackLabel = `Ottava diversa: ${detectedLabel} (attesa ${ev.noteLabel})`;
+    } else if (!pitchCorrect) {
       feedbackLabel = detectedLabel
         ? `Intonazione ${detectedLabel} (attesa ${ev.noteLabel}) · ${deltaSign}`
         : `Altezza non rilevata (attesa ${ev.noteLabel})`;
@@ -1208,6 +1714,7 @@ export function evaluateSolfeggioPerformance(
     lateCount,
     missedCount,
     wrongPitchCount,
+    octaveMismatchCount,
     extraOnRestCount,
     unmatchedExtraHits,
     timingAccuracyPct,
@@ -1221,6 +1728,59 @@ export function evaluateSolfeggioPerformance(
     qualifiesForStreak,
     beatResults,
   };
+}
+
+/**
+ * Automatically detects whether the singer's natural register is in the lower octave
+ * (e.g. male baritone/tenor/bass singing Do3–Sol3) or in the written/upper octave
+ * (e.g. child/soprano/alto singing Do4–La5), so future reference cues adapt silently.
+ */
+export function inferVocalOctaveShift(
+  pitchFrames: CapturedPitchFrame[],
+  exercise: SolfeggioExercise,
+): MelodicVoiceOctaveShift | null {
+  if (exercise.courseType !== 'melodic') return null;
+  const validFrames = pitchFrames.filter(
+    (f) => Number.isFinite(f.midi) && f.clarity >= 0.74 && f.timestampMs >= -150,
+  );
+  if (validFrames.length < 8) return null;
+
+  const expectedMidis = exercise.events
+    .filter((e) => e.requiresOnset && e.expectedMidi !== null)
+    .map((e) => e.expectedMidi as number);
+  if (expectedMidis.length === 0) return null;
+
+  const medianSung = computeMedian(validFrames.map((f) => f.midi));
+  const medianScore = computeMedian(expectedMidis);
+  const diff = medianSung - medianScore;
+
+  if (diff <= -7) return -12;
+  if (diff >= -4) return 0;
+  return null;
+}
+
+/**
+ * Detects a steady systematic hardware/Bluetooth latency offset (e.g., consistent +115ms
+ * delay with low variance across >=3 notes) so the app can silently self-calibrate
+ * without forcing children or students through manual calibration screens.
+ */
+export function computeAutoLatencyCompensation(
+  evaluation: SolfeggioEvaluationResult,
+  currentOffsetMs: number,
+): number | null {
+  const timedBeats = evaluation.beatResults.filter(
+    (b) => b.deltaMs !== null && b.status !== 'extra-on-rest',
+  );
+  if (timedBeats.length < Math.max(3, Math.ceil(evaluation.soundedCount * 0.6))) return null;
+  if (Math.abs(evaluation.meanSignedDeltaMs) < 55) return null;
+  if (evaluation.deltaStdDevMs > 65) return null;
+
+  const proposed = Math.max(
+    -150,
+    Math.min(280, Math.round(currentOffsetMs + evaluation.meanSignedDeltaMs)),
+  );
+  if (Math.abs(proposed - currentOffsetMs) < 20) return null;
+  return proposed;
 }
 
 /** Computes progressive module unlocks per course based on accuracy & timing stability. */

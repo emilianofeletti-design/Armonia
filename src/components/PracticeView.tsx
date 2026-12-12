@@ -549,38 +549,38 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     const recentCount = masteryMap[topicId]?.recentHashes.length ?? 0;
 
     return (
-      <div className="max-w-3xl mx-auto space-y-6">
+      <div className="max-w-3xl mx-auto space-y-4 sm:space-y-6">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#171A2B]">
+          <h1 className="font-display text-xl sm:text-3xl font-semibold text-[#171A2B]">
             Sessione di Esercizio
           </h1>
-          <p className="mt-1 text-sm text-[#555C78]">
+          <p className="mt-1 text-xs sm:text-sm text-[#555C78] leading-snug sm:leading-relaxed">
             Scegli argomento, modalità, timbro audio e metodo di risposta: il motore deterministico evita la ripetizione sistematica delle domande già viste.
           </p>
         </div>
 
         {/* 1-Tap Targeted Error Review Flashcard Banner */}
-        <div className="rounded-2xl bg-white border border-[#DCE0F2] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="rounded-2xl bg-white border border-[#DCE0F2] p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
           <div className="space-y-0.5">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[#9E4F7E]">
               <Zap className="w-3.5 h-3.5 shrink-0" />
               <span>Ripasso Mirato dagli Errori</span>
             </div>
-            <p className="text-sm font-semibold text-[#171A2B]">{setupReviewPreview}</p>
+            <p className="text-xs sm:text-sm font-semibold text-[#171A2B]">{setupReviewPreview}</p>
           </div>
           <button
             type="button"
             onClick={startTargetedReview}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[46px] px-5 rounded-xl bg-[#9E4F7E] text-white text-sm font-semibold hover:bg-[#88416B] active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] sm:min-h-[46px] px-4 sm:px-5 rounded-xl bg-[#9E4F7E] text-white text-xs sm:text-sm font-semibold hover:bg-[#88416B] active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
           >
             <Zap className="w-4 h-4 shrink-0" />
             <span>Ripasso rapido · 5 domande</span>
           </button>
         </div>
 
-        <div className="rounded-3xl bg-white border border-[#E5E8F4] p-6 sm:p-8 space-y-6">
+        <div className="rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-8 space-y-4 sm:space-y-6">
           {/* Segmented Mode Control */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             <div className="space-y-2">
               <label className="text-xs font-semibold text-[#555C78]">Modalità di allenamento</label>
               <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#F1F3FB]">
@@ -645,10 +645,10 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </div>
           </div>
 
-          {/* Topic Selection (12 Modules) */}
+          {/* Topic Selection (12 Modules — 2-col compact on mobile) */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-[#555C78]">Argomento</label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
               {CURRICULUM_LESSONS.map((item) => {
                 const active = item.id === topicId;
                 const itemProg = progression.byTopic[item.id];
@@ -657,7 +657,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => setTopicId(item.id)}
-                    className={`text-left min-h-[54px] px-4 py-3 rounded-2xl border transition-colors ${
+                    className={`text-left min-h-[50px] sm:min-h-[54px] px-2.5 sm:px-4 py-2 sm:py-3 rounded-2xl border transition-colors min-w-0 ${
                       active
                         ? 'border-[#5562C8] bg-[#F4F6FD] text-[#171A2B]'
                         : itemProg.unlocked
@@ -665,11 +665,11 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                           : 'border-[#E5E8F4] bg-[#FAFBFD] text-[#6C7390] hover:border-[#C7CEE9]'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs">
                       <span className="font-mono text-[#5562C8] font-medium">
                         {String(item.order).padStart(2, '0')}
                       </span>
-                      <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[#7D85A2]">
+                      <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[#7D85A2] truncate">
                         {!itemProg.unlocked ? (
                           <>
                             <Lock className="w-3 h-3 shrink-0" />
@@ -680,7 +680,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                             {itemProg.seal !== 'none' && (
                               <Award className="w-3.5 h-3.5 text-[#B57B0A] shrink-0" />
                             )}
-                            <span>
+                            <span className="truncate">
                               {itemProg.seal !== 'none' ? `${SEAL_LABELS[itemProg.seal]} · ` : ''}
                               {mode === 'ear'
                                 ? `${masteryMap[item.id]?.earMastery ?? 0}%`
@@ -690,7 +690,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         )}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-sm font-semibold text-[#171A2B]">{item.title}</p>
+                    <p className="mt-0.5 text-xs sm:text-sm font-semibold text-[#171A2B] truncate">
+                      {item.shortTitle}
+                    </p>
                   </button>
                 );
               })}
@@ -698,7 +700,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
           </div>
 
           {/* Skill Level (gradual competence + speed gating inside unlocked modules) */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
             {LEVEL_OPTIONS.map((lv) => {
               const active = skillLevel === lv.id;
               const levelUnlocked = selectedTopicProg.unlocked && selectedTopicProg.unlockedLevels.includes(lv.id);
@@ -709,7 +711,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   type="button"
                   disabled={!levelUnlocked}
                   onClick={() => setSkillLevel(lv.id)}
-                  className={`text-left min-h-[64px] px-4 py-3 rounded-2xl border transition-colors ${
+                  className={`text-left min-h-[56px] sm:min-h-[64px] px-2.5 sm:px-4 py-2 sm:py-3 rounded-2xl border transition-colors min-w-0 ${
                     !levelUnlocked
                       ? 'border-[#ECEEF7] bg-[#FAFBFD] text-[#8C93AE] cursor-not-allowed'
                       : active
@@ -717,11 +719,11 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         : 'border-[#E5E8F4] bg-white hover:border-[#C7CEE9]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-[#171A2B]">{lv.label}</p>
-                    {!levelUnlocked && <Lock className="w-3.5 h-3.5 text-[#7D85A2] shrink-0" />}
+                  <div className="flex items-center justify-between gap-1">
+                    <p className="text-xs sm:text-sm font-semibold text-[#171A2B] truncate">{lv.label}</p>
+                    {!levelUnlocked && <Lock className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#7D85A2] shrink-0" />}
                   </div>
-                  <p className="text-xs text-[#555C78] mt-0.5 leading-snug">
+                  <p className="text-[10px] sm:text-xs text-[#555C78] mt-0.5 leading-snug line-clamp-2 sm:line-clamp-none">
                     {levelUnlocked ? lv.hint : lockHint}
                   </p>
                 </button>
@@ -730,7 +732,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
           </div>
 
           {/* Audio Timbre & Register Selector */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#EEF0FA]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 pt-2 border-t border-[#EEF0FA]">
             <div className="space-y-1.5">
               <span className="text-xs font-semibold text-[#555C78]">Timbro sintetizzatore</span>
               <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#F1F3FB]">
@@ -839,7 +841,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     const showInteractiveKbLabels = isAnswered || currentQuestion.topicId !== 'notazione';
 
     return (
-      <div className="max-w-2xl mx-auto space-y-5">
+      <div className="max-w-2xl mx-auto space-y-3.5 sm:space-y-5">
         {/* Compact Session Header */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
@@ -849,7 +851,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               audioEngine.stopAll();
               setPhase('setup');
             }}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-xl text-sm font-medium text-[#555C78] hover:bg-white hover:text-[#171A2B] transition-colors shrink-0"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-2.5 sm:px-3 rounded-xl text-sm font-medium text-[#555C78] hover:bg-white hover:text-[#171A2B] transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Configura</span>
@@ -876,7 +878,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
         </div>
 
         {/* Question Card */}
-        <div className="rounded-3xl bg-white border border-[#E5E8F4] p-5 sm:p-7 space-y-5">
+        <div className="rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-7 space-y-4 sm:space-y-5">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#555C78]">
               <div className="flex flex-wrap items-center gap-2">
@@ -1179,12 +1181,12 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   />
                 )}
 
-              <div className="sticky bottom-20 md:static z-20 pt-1">
+              <div className="pt-1">
                 <button
                   type="button"
                   disabled={isSaving}
                   onClick={() => void handleNext()}
-                  className="w-full min-h-[50px] rounded-xl bg-[#171A2B] text-white text-sm font-semibold shadow-lg shadow-[#171A2B]/15 md:shadow-none hover:bg-[#272C45] disabled:opacity-60 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                  className="w-full min-h-[48px] rounded-xl bg-[#171A2B] text-white text-sm font-semibold hover:bg-[#272C45] disabled:opacity-60 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
                 >
                   <span>
                     {isSaving
@@ -1211,8 +1213,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     const oppositeMode: PracticeMode = analytics.mode === 'quiz' ? 'ear' : 'quiz';
 
     return (
-      <div className="max-w-3xl mx-auto space-y-6">
-        <div className="rounded-3xl bg-white border border-[#E5E8F4] p-6 sm:p-8 space-y-6">
+      <div className="max-w-3xl mx-auto space-y-4 sm:space-y-6">
+        <div className="rounded-3xl bg-white border border-[#E5E8F4] p-4 sm:p-8 space-y-4 sm:space-y-6">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#555C78]">
               <span>
@@ -1233,7 +1235,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               <span aria-hidden="true">·</span>
               <span>Valutazione velocità: {analytics.speedTier}</span>
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#171A2B]">
+            <h1 className="font-display text-xl sm:text-3xl font-semibold text-[#171A2B]">
               Sessione completata: {analytics.totalScore.toLocaleString('it-IT')} punti
             </h1>
             <p className="text-xs font-mono tabular-nums text-[#5562C8]">
@@ -1246,7 +1248,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </p>
             {analytics.isPlacementExam && analytics.placementTargetTopicId && (
               <div
-                className={`rounded-2xl border p-4 text-sm ${
+                className={`rounded-2xl border p-3.5 sm:p-4 text-xs sm:text-sm ${
                   analytics.placementPassed
                     ? 'border-[#B6E4CF] bg-[#F1FBF6] text-[#0B5B3F]'
                     : 'border-[#EADCE5] bg-[#FDF9FB] text-[#7B2E58]'
@@ -1257,16 +1259,16 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   : `Soglia sbarramento non raggiunta (${analytics.accuracyPct}% · ${(analytics.avgResponseMs / 1000).toFixed(1)}s). Servono ≥85% e ≤8.0s su "${getLessonById(analytics.topicId).shortTitle}".`}
               </div>
             )}
-            <p className="text-sm text-[#555C78] leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#555C78] leading-relaxed">
               {analytics.nextRecommendedAction}
             </p>
           </div>
 
           {/* 4-column summary metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="rounded-2xl bg-[#F8F9FD] border border-[#E5E8F4] p-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+            <div className="rounded-2xl bg-[#F8F9FD] border border-[#E5E8F4] p-3 sm:p-4">
               <p className="text-xs text-[#555C78]">Accuratezza</p>
-              <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#171A2B]">
+              <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#171A2B]">
                 {analytics.accuracyPct}%
               </p>
               <p className="text-xs text-[#7D85A2] font-mono tabular-nums">
@@ -1274,9 +1276,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               </p>
             </div>
 
-            <div className="rounded-2xl bg-[#F8F9FD] border border-[#E5E8F4] p-4">
+            <div className="rounded-2xl bg-[#F8F9FD] border border-[#E5E8F4] p-3 sm:p-4">
               <p className="text-xs text-[#555C78]">Velocità media</p>
-              <p className="mt-1 font-mono tabular-nums text-2xl font-semibold text-[#9E4F7E]">
+              <p className="mt-1 font-mono tabular-nums text-xl sm:text-2xl font-semibold text-[#9E4F7E]">
                 {(analytics.avgResponseMs / 1000).toFixed(1)}s
               </p>
               <p className="text-xs text-[#7D85A2]">{analytics.speedTier}</p>
