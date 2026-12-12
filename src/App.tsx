@@ -28,12 +28,17 @@ import { SolfeggioView } from './components/SolfeggioView';
 
 type TabId = 'dashboard' | 'lessons' | 'practice' | 'solfeggio' | 'progress' | 'settings';
 
-const NAV_ITEMS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: Compass },
-  { id: 'lessons', label: 'Teoria', icon: BookOpen },
-  { id: 'practice', label: 'Esercizi', icon: Headphones },
-  { id: 'solfeggio', label: 'Solfeggio', icon: Music2 },
-  { id: 'progress', label: 'Progressi', icon: BarChart3 },
+const NAV_ITEMS: {
+  id: TabId;
+  label: string;
+  mobileLabel: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Home', icon: Compass },
+  { id: 'lessons', label: 'Teoria', mobileLabel: 'Teoria', icon: BookOpen },
+  { id: 'practice', label: 'Esercizi', mobileLabel: 'Esercizi', icon: Headphones },
+  { id: 'solfeggio', label: 'Solfeggio', mobileLabel: 'Solfeggio', icon: Music2 },
+  { id: 'progress', label: 'Progressi', mobileLabel: 'Progressi', icon: BarChart3 },
 ];
 
 function ArmoniaApp() {
@@ -53,6 +58,7 @@ function ArmoniaApp() {
   const [targetedReviewSignal, setTargetedReviewSignal] = useState<number>(0);
   const [placementTargetTopic, setPlacementTargetTopic] = useState<TopicId>('scale-maggiori');
   const [placementExamSignal, setPlacementExamSignal] = useState<number>(0);
+  const [mobileExerciseFocused, setMobileExerciseFocused] = useState<boolean>(false);
 
   const isOnline = useOnlineStatus();
   const storeRef = useRef(store);
@@ -353,7 +359,11 @@ function ArmoniaApp() {
             sessions={store.sessions}
             progression={progression}
             onSessionComplete={handleSessionComplete}
-            onReturnDashboard={() => setActiveTab('dashboard')}
+            onReturnDashboard={() => {
+              setMobileExerciseFocused(false);
+              setActiveTab('dashboard');
+            }}
+            onExerciseFocusChange={setMobileExerciseFocused}
           />
         )}
 
@@ -365,6 +375,7 @@ function ArmoniaApp() {
               setStore(nextMain);
               setSolfeggioStore(nextSolf);
             }}
+            onExerciseFocusChange={setMobileExerciseFocused}
           />
         )}
 
@@ -425,36 +436,39 @@ function ArmoniaApp() {
         </div>
       </footer>
 
-      {/* Mobile Fixed Bottom Tab Bar (Thumb-Zone Navigation Anchor) */}
-      <nav
-        aria-label="Navigazione mobile"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5E8F4] pb-safe"
-      >
-        <div className="grid grid-cols-5 h-16 mobile-landscape:h-11 items-center">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(item.id);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`min-h-[44px] mobile-landscape:min-h-[40px] flex flex-col mobile-landscape:flex-row items-center justify-center gap-1 mobile-landscape:gap-1.5 transition-colors ${
-                  active ? 'text-[#5562C8]' : 'text-[#6A7291]'
-                }`}
-              >
-                <Icon className="w-5 h-5 mobile-landscape:w-4 mobile-landscape:h-4" />
-                <span className="text-[10px] font-medium tracking-tight leading-none">
-                  {item.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Mobile Fixed Bottom Tab Bar (Hidden during active exercises to prevent accidental exits) */}
+      {!mobileExerciseFocused && (
+        <nav
+          aria-label="Navigazione mobile"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5E8F4] pb-safe"
+        >
+          <div className="grid grid-cols-5 h-16 mobile-landscape:h-11 items-center">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setMobileExerciseFocused(false);
+                    setActiveTab(item.id);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`min-h-[44px] mobile-landscape:min-h-[40px] flex flex-col mobile-landscape:flex-row items-center justify-center gap-1 mobile-landscape:gap-1.5 transition-colors ${
+                    active ? 'text-[#5562C8]' : 'text-[#6A7291]'
+                  }`}
+                >
+                  <Icon className="w-5 h-5 mobile-landscape:w-4 mobile-landscape:h-4" />
+                  <span className="text-[10px] font-medium tracking-tight leading-none">
+                    {item.mobileLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
 
       <PWAUpdateBanner />
       <OfflineIndicator pendingSyncCount={store.pendingSyncCount} />

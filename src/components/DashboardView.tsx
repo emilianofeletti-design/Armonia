@@ -122,7 +122,64 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const { rank } = progression;
 
   return (
-    <div className="space-y-5 sm:space-y-8">
+    <div className="space-y-4 sm:space-y-8">
+      {/* Mobile Quick-Start ("Un solo passo") — Big unmistakable thumb buttons for kids & beginners */}
+      <section
+        aria-label="Avvio rapido"
+        className="md:hidden rounded-3xl border border-[#DCE0F2] bg-white p-4 space-y-3"
+      >
+        <div className="space-y-0.5">
+          <p className="text-xs font-medium text-[#555C78]">Cosa vuoi fare adesso?</p>
+          <h2 className="font-display text-lg font-semibold text-[#171A2B]">
+            Scegli e inizia subito
+          </h2>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5">
+          {onOpenSolfeggio && (
+            <button
+              type="button"
+              onClick={onOpenSolfeggio}
+              className="w-full min-h-[58px] px-4 py-3 rounded-2xl bg-[#9E4F7E] text-white text-left flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-xl bg-white/18 flex items-center justify-center shrink-0">
+                  <Music2 className="w-5 h-5" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold leading-tight">Inizia Solfeggio</div>
+                  <div className="text-[11px] text-white/85 truncate">
+                    Canta o batti il tempo con lo spartito
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onStartPractice(topRec.topicId, topRec.mode, topRec.skillLevel)}
+            className="w-full min-h-[58px] px-4 py-3 rounded-2xl bg-[#5562C8] text-white text-left flex items-center justify-between gap-3 active:scale-[0.99] transition-transform"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-10 h-10 rounded-xl bg-white/18 flex items-center justify-center shrink-0">
+                {topRec.mode === 'ear' ? (
+                  <Headphones className="w-5 h-5" />
+                ) : (
+                  <Play className="w-5 h-5" />
+                )}
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold leading-tight">Allenamento di oggi</div>
+                <div className="text-[11px] text-white/85 truncate">
+                  {topLesson.shortTitle} · {topRec.mode === 'ear' ? 'Ascolto' : 'Quiz'}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 shrink-0" />
+          </button>
+        </div>
+      </section>
+
       {/* Editorial Hero with subtle twilight-to-indigo atmospheric background */}
       <section className="relative overflow-hidden rounded-3xl border border-[#DCE0F2] bg-white">
         <HorizonIllustration className="absolute inset-0" />

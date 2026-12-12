@@ -4,6 +4,8 @@ import {
   ArrowRight,
   Award,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eraser,
   Headphones,
   ListChecks,
@@ -61,6 +63,7 @@ interface PracticeViewProps {
   progression: CurriculumProgressionSnapshot;
   onSessionComplete: (analytics: SessionAnalytics) => Promise<SessionAnalytics | void>;
   onReturnDashboard: () => void;
+  onExerciseFocusChange?: (focused: boolean) => void;
 }
 
 const LEVEL_OPTIONS: { id: SkillLevel; label: string; hint: string }[] = [
@@ -95,6 +98,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   progression,
   onSessionComplete,
   onReturnDashboard,
+  onExerciseFocusChange,
 }) => {
   const [topicId, setTopicId] = useState<TopicId>(initialTopicId);
   const [mode, setMode] = useState<PracticeMode>(initialMode);
@@ -126,6 +130,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [analytics, setAnalytics] = useState<SessionAnalytics | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [mobileSummaryDetailsOpen, setMobileSummaryDetailsOpen] = useState(false);
 
   const questionStartRef = useRef<number>(0);
   const lastAutoSignalRef = useRef<number>(0);
@@ -154,9 +159,15 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   }, [clearAudioTimers]);
 
   useEffect(() => {
-    if (phase !== 'active') return;
-    return acquireExerciseBusyLock();
-  }, [phase]);
+    const active = phase === 'active';
+    onExerciseFocusChange?.(active);
+    if (!active) return;
+    const releaseBusy = acquireExerciseBusyLock();
+    return () => {
+      releaseBusy();
+      onExerciseFocusChange?.(false);
+    };
+  }, [phase, onExerciseFocusChange]);
 
   const handleSelectTimbre = useCallback((next: InstrumentTimbre, previewNote = true) => {
     audioEngine.setTimbre(next);
@@ -1181,7 +1192,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   />
                 )}
 
-              <div className="pt-1">
+              <div className="pt-1 hidden md:block">
                 <button
                   type="button"
                   disabled={isSaving}
@@ -1204,6 +1215,27 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </div>
           )}
         </div>
+
+        {/* Mobile Sticky Thumb-Zone CTA when answered (replaces hidden bottom nav cleanly) */}
+        {isAnswered && (
+          <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5E8F4] px-3.5 py-2.5 pb-safe">
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={() => void handleNext()}
+              className="w-full min-h-[50px] rounded-2xl bg-[#171A2B] text-white text-sm font-semibold disabled:opacity-60 active:scale-[0.99] transition-transform flex items-center justify-center gap-2"
+            >
+              <span>
+                {isSaving
+                  ? 'Salvataggio…'
+                  : currentIndex + 1 < questions.length
+                    ? 'Prossima domanda'
+                    : 'Vedi risultati'}
+              </span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -1303,8 +1335,27 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             </div>
           </div>
 
+          {/* Mobile Toggle for Detailed Timing Metrics & Per-Question Breakdown */}
+          <button
+            type="button"
+            onClick={() => setMobileSummaryDetailsOpen((v) => !v)}
+            className="sm:hidden w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-[#DCE0F2] bg-[#FAFBFD] text-xs font-semibold text-[#4A506B] flex items-center justify-between"
+            aria-expanded={mobileSummaryDetailsOpen}
+          >
+            <span>
+              {mobileSummaryDetailsOpen
+                ? 'Nascondi dettagli per domanda'
+                : 'Vedi dettagli per domanda'}
+            </span>
+            {mobileSummaryDetailsOpen ? (
+              <ChevronUp className="w-4 h-4" />
+            ) : (
+              <ChevronDown className="w-4 h-4" />
+            )}
+          </button>
+
           {/* Per-question response speed & accuracy breakdown */}
-          <div className="space-y-3">
+          <div className={`${mobileSummaryDetailsOpen ? 'space-y-3' : 'hidden sm:block sm:space-y-3'}`}>
             <h2 className="font-display text-lg font-semibold text-[#171A2B]">
               Dettaglio tempi di risposta per domanda
             </h2>
@@ -1404,7 +1455,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               onClick={onReturnDashboard}
               className="w-full sm:w-auto inline-flex items-center justify-center min-h-[48px] px-5 rounded-xl border border-[#DCE0F2] text-sm font-medium text-[#171A2B] hover:bg-[#F4F6FC] transition-colors whitespace-nowrap"
             >
-              Torna alla Dashboard
+              <span className="sm:hidden">Torna alla Home</span>
+              <span className="hidden sm:inline">Torna alla Dashboard</span>
             </button>
           </div>
         </div>
