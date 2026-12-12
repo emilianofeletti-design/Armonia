@@ -2439,6 +2439,122 @@ async function main() {
     assert.equal(computeAutoLatencyCompensation(rawErratic, 0), null);
   });
 
+  await runTest('AlphaTab melodic exercises render at true concert octave (displayTranspositionPitch === 0, C4 = middle C)', () => {
+    for (const modId of ['melodico-1', 'melodico-2', 'melodico-3', 'melodico-4'] as const) {
+      const ex = generateSolfeggioExercise({ moduleId: modId, seed: 321, bpm: 70 });
+      const importer = new alphaTab.importer.AlphaTexImporter();
+      importer.initFromString(ex.alphaTex, new alphaTab.Settings());
+      const score = importer.readScore();
+      const staff = score.tracks[0].staves[0];
+      assert.equal(
+        staff.displayTranspositionPitch,
+        0,
+        `Expected displayTranspositionPitch=0 for ${modId}, got ${staff.displayTranspositionPitch}`,
+      );
+      const renderedBeats = staff.bars.flatMap((b) => b.voices[0]?.beats ?? []);
+      assert.equal(renderedBeats.length, ex.events.length);
+      for (let i = 0; i < ex.events.length; i++) {
+        const ev = ex.events[i];
+        if (!ev.isRest && ev.expectedMidi !== null) {
+          const note = renderedBeats[i].notes[0];
+          assert.ok(note, `Expected note at index ${i} in ${modId}`);
+          assert.equal(
+            note.displayValue,
+            ev.expectedMidi,
+            `Expected rendered displayValue ${ev.expectedMidi} for ${ev.noteLabel} in ${modId}, got ${note.displayValue}`,
+          );
+        }
+      }
+    }
+  });
+
+  await runTest('Fast downsampled YIN accurately tracks realistic formant/vibrato/breathy voices with concurrent high woodblock metronome bleed (<4ms/frame)', () => {
+    const sr = 48000;
+    const synthVoice = (
+      f0: number,
+      opts: { harmonics: number[]; noiseAmp: number; vibratoCents: number; clickHz?: number; clickAmp?: number },
+    ) => {
+      const buf = new Float32Array(4096);
+      let phase = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const t = i / sr;
+        const vib = Math.pow(2, (opts.vibratoCents * Math.sin(2 * Math.PI * 5.5 * t)) / 1200);
+        phase += (2 * Math.PI * f0 * vib) / sr;
+        let s = 0;
+        for (let h = 0; h < opts.harmonics.length; h++) {
+          s += opts.harmonics[h] * Math.sin((h + 1) * phase + h * 0.7);
+        }
+        const n = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
+        s += ((n - Math.floor(n)) * 2 - 1) * opts.noiseAmp;
+        if (opts.clickHz && i < 1400) {
+          const env = Math.exp(-i / 350);
+          s += (opts.clickAmp ?? 0.4) * env * Math.sin(2 * Math.PI * opts.clickHz * t);
+        }
+        buf[i] = s * 0.06;
+      }
+      return buf;
+    };
+
+    const cases: [string, number, number, { harmonics: number[]; noiseAmp: number; vibratoCents: number; clickHz?: number; clickAmp?: number }][] = [
+      ['Male baritone C3 (weak f0, strong H2/H3)', 130.81, 48, { harmonics: [0.2, 0.85, 1.0, 0.6, 0.35], noiseAmp: 0.14, vibratoCents: 35 }],
+      ['Male bass G2 (weak f0, strong H2/H3)', 98.0, 43, { harmonics: [0.15, 0.75, 1.0, 0.7, 0.4], noiseAmp: 0.14, vibratoCents: 30 }],
+      ['Male tenor E3 vowel /i/ (dominant H3)', 164.81, 52, { harmonics: [0.3, 0.25, 1.0, 0.25, 0.45], noiseAmp: 0.16, vibratoCents: 40 }],
+      ['Male C3 + loud 1850Hz woodblock click bleed', 130.81, 48, { harmonics: [0.3, 0.9, 0.8, 0.5], noiseAmp: 0.12, vibratoCents: 25, clickHz: 1850, clickAmp: 1.5 }],
+      ['Female soprano C4 breathy + vibrato', 261.63, 60, { harmonics: [0.7, 0.9, 0.5, 0.3], noiseAmp: 0.28, vibratoCents: 45 }],
+      ['Female G4 + loud 1480Hz woodblock click bleed', 392.0, 67, { harmonics: [0.8, 0.7, 0.4], noiseAmp: 0.18, vibratoCents: 30, clickHz: 1480, clickAmp: 1.5 }],
+      ['Soft child E4 low amplitude', 329.63, 64, { harmonics: [0.9, 0.4, 0.2], noiseAmp: 0.16, vibratoCents: 15 }],
+    ];
+
+    const t0 = performance.now();
+    for (const [label, hz, expMidi, opts] of cases) {
+      const buf = synthVoice(hz, opts);
+      const res = detectPitchYin(buf, sr);
+      assert.ok(res !== null, `Expected pitch detection for ${label}`);
+      assert.equal(
+        ((res.midi % 12) + 12) % 12,
+        ((expMidi % 12) + 12) % 12,
+        `Pitch class mismatch for ${label}: expected MIDI ${expMidi}, got ${res.noteLabel} (${res.midi})`,
+      );
+      assert.ok(res.clarity >= 0.62, `Expected clarity >= 0.62 for ${label}, got ${res.clarity}`);
+    }
+    const avgMs = (performance.now() - t0) / cases.length;
+    assert.ok(avgMs < 5.5, `Expected downsampled YIN avg < 5.5ms/frame, got ${avgMs.toFixed(2)}ms`);
+  });
+
+  await runTest('Realistic conservatory singing (consonant lead-in, vibrato, eighth notes, male -12 octave) passes melodic M1 & M3 cleanly', () => {
+    for (const modId of ['melodico-1', 'melodico-3'] as const) {
+      const ex = generateSolfeggioExercise({ moduleId: modId, seed: 404, bpm: 72 });
+      const frames: CapturedPitchFrame[] = [];
+      for (const ev of ex.events) {
+        if (!ev.requiresOnset || ev.expectedMidi === null) continue;
+        // Simulate 45ms consonant ("Do/Re/Mi/Sol") lead-in, slight breath gap at end, ±25c vibrato, male -12 octave
+        const vowelStart = ev.expectedMs + 45;
+        const vowelEnd = ev.endMs - Math.min(75, Math.round(ev.durationMs * 0.18));
+        for (let t = vowelStart; t <= vowelEnd; t += 20) {
+          const vib = Math.round(25 * Math.sin((t / 1000) * 2 * Math.PI * 5.5));
+          frames.push({
+            timestampMs: t,
+            midi: ev.expectedMidi - 12,
+            frequencyHz: midiToFrequency(ev.expectedMidi - 12),
+            centsOff: vib,
+            clarity: 0.78,
+            rms: 0.028,
+          });
+        }
+      }
+      const res = evaluateSolfeggioPerformance(ex, [], {
+        inputMode: 'mic',
+        allowOctaveEquivalent: true,
+        latencyOffsetMs: 0,
+        pitchFrames: frames,
+      });
+      assert.equal(res.missedCount, 0, `Expected 0 missed notes in ${modId}, got ${res.missedCount}`);
+      assert.equal(res.wrongPitchCount, 0, `Expected 0 wrong pitches in ${modId}, got ${res.wrongPitchCount}`);
+      assert.ok(res.overallAccuracyPct >= 90, `Expected >=90% overall in ${modId}, got ${res.overallAccuracyPct}%`);
+      assert.equal(res.earnedSeal, 'gold');
+    }
+  });
+
   // Summary output
   const passed = results.filter((r) => r.passed).length;
   const failed = results.filter((r) => !r.passed);

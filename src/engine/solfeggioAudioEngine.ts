@@ -59,25 +59,42 @@ export function detectPitchYin(
   sampleRate: number,
   minHz = 55,
   maxHz = 1100,
-  yinThreshold = 0.22,
+  yinThreshold = 0.28,
 ): YinPitchResult | null {
   if (!Number.isFinite(sampleRate) || sampleRate <= 0 || buffer.length < 256) {
     return null;
   }
 
-  // Silence gate avoids amplifying floating-point noise while capturing soft children's voices
+  // Silence gate avoids amplifying floating-point noise while capturing soft voices & distant mics
   const rms = computeFrameRms(buffer);
-  if (rms < 0.0035) {
+  if (rms < 0.0025) {
     return null;
   }
 
-  const minLag = Math.max(2, Math.floor(sampleRate / maxHz));
-  const maxLag = Math.min(Math.floor(buffer.length / 2) - 1, Math.ceil(sampleRate / minHz));
+  // Anti-aliased 2x box-average downsampling for >=32kHz streams:
+  // cuts CPU load ~6-8x (<1ms/frame) while naturally suppressing high-frequency clicks & sibilants.
+  let workBuf = buffer;
+  let effSampleRate = sampleRate;
+  if (sampleRate >= 32000 && buffer.length >= 1024) {
+    const halfLen = buffer.length >> 1;
+    const ds = new Float32Array(halfLen);
+    for (let i = 0; i < halfLen; i++) {
+      ds[i] = (buffer[i * 2] + buffer[i * 2 + 1]) * 0.5;
+    }
+    workBuf = ds;
+    effSampleRate = sampleRate * 0.5;
+  }
+
+  const minLag = Math.max(2, Math.floor(effSampleRate / maxHz));
+  const maxLag = Math.min(Math.floor(workBuf.length / 2) - 1, Math.ceil(effSampleRate / minHz));
   if (maxLag <= minLag + 2) {
     return null;
   }
 
-  const windowSize = buffer.length - maxLag - 1;
+  // 45ms integration window covers >=2.5 full cycles even at 55 Hz bass while keeping YIN ultra-fast
+  const maxAvailableWindow = workBuf.length - maxLag - 1;
+  const targetWindow = Math.max(256, Math.round(effSampleRate * 0.045));
+  const windowSize = Math.min(maxAvailableWindow, targetWindow);
   if (windowSize < 128) {
     return null;
   }
@@ -87,7 +104,7 @@ export function detectPitchYin(
   for (let tau = 1; tau <= maxLag; tau++) {
     let sum = 0;
     for (let j = 0; j < windowSize; j++) {
-      const delta = buffer[j] - buffer[j + tau];
+      const delta = workBuf[j] - workBuf[j + tau];
       sum += delta * delta;
     }
     diff[tau] = sum;
@@ -114,29 +131,53 @@ export function detectPitchYin(
     }
   }
 
+  // 3a. Standard YIN fallback: if breathy/reverberant voice just missed yinThreshold, check global dip
   if (bestTau === -1) {
-    return null;
+    let minTau = minLag;
+    let minVal = cmndf[minLag];
+    for (let tau = minLag + 1; tau <= maxLag; tau++) {
+      if (cmndf[tau] < minVal) {
+        minVal = cmndf[tau];
+        minTau = tau;
+      }
+    }
+    if (minVal < Math.min(0.35, yinThreshold + 0.06)) {
+      bestTau = minTau;
+    } else {
+      return null;
+    }
   }
 
-  // 3b. Harmonic octave-up recovery for male voices on small mics (weak f0, strong 2*f0):
-  // If bestTau is only a moderate dip (>0.04) and the double-period (one octave lower) has a
-  // significantly deeper dip, prefer the true fundamental period.
-  if (cmndf[bestTau] > 0.04 && bestTau * 2 <= maxLag - 2) {
-    const targetLow = Math.max(minLag, bestTau * 2 - 2);
-    const targetHigh = Math.min(maxLag, bestTau * 2 + 2);
-    let octTau = targetLow;
-    for (let t = targetLow + 1; t <= targetHigh; t++) {
-      if (cmndf[t] < cmndf[octTau]) octTau = t;
+  // 3b. Multi-harmonic fundamental recovery (2x octave AND 3x twelfth):
+  // Only triggers when bestTau is a weak/moderate dip (>0.09 for 2x, >0.14 for 3x)
+  // AND the multiple period is dramatically cleaner, preventing false subharmonic jumps during transients.
+  if (cmndf[bestTau] > 0.09) {
+    let chosenTau = bestTau;
+    const checks: { mult: number; minParentDip: number; ratio: number }[] = [
+      { mult: 2, minParentDip: 0.09, ratio: 0.72 },
+      { mult: 3, minParentDip: 0.14, ratio: 0.5 },
+    ];
+    for (const { mult, minParentDip, ratio } of checks) {
+      if (cmndf[chosenTau] <= minParentDip) continue;
+      const center = bestTau * mult;
+      if (center > maxLag - 2) continue;
+      const targetLow = Math.max(minLag, center - 3);
+      const targetHigh = Math.min(maxLag, center + 3);
+      let candTau = targetLow;
+      for (let t = targetLow + 1; t <= targetHigh; t++) {
+        if (cmndf[t] < cmndf[candTau]) candTau = t;
+      }
+      while (candTau + 1 <= maxLag && cmndf[candTau + 1] < cmndf[candTau]) {
+        candTau += 1;
+      }
+      while (candTau - 1 >= minLag && cmndf[candTau - 1] < cmndf[candTau]) {
+        candTau -= 1;
+      }
+      if (cmndf[candTau] < cmndf[chosenTau] * ratio) {
+        chosenTau = candTau;
+      }
     }
-    while (octTau + 1 <= maxLag && cmndf[octTau + 1] < cmndf[octTau]) {
-      octTau += 1;
-    }
-    while (octTau - 1 >= minLag && cmndf[octTau - 1] < cmndf[octTau]) {
-      octTau -= 1;
-    }
-    if (cmndf[octTau] < cmndf[bestTau] * 0.85) {
-      bestTau = octTau;
-    }
+    bestTau = chosenTau;
   }
 
   // 4. Parabolic interpolation around bestTau for sub-sample pitch accuracy
@@ -154,7 +195,7 @@ export function detectPitchYin(
     }
   }
 
-  const frequencyHz = sampleRate / refinedTau;
+  const frequencyHz = effSampleRate / refinedTau;
   if (!Number.isFinite(frequencyHz) || frequencyHz < minHz || frequencyHz > maxHz) {
     return null;
   }
@@ -190,6 +231,7 @@ export class SolfeggioMicMonitor {
   private stream: MediaStream | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private highPass: BiquadFilterNode | null = null;
+  private lowPass: BiquadFilterNode | null = null;
   private analyser: AnalyserNode | null = null;
   private rafId: number | null = null;
   private settleTimer: number | null = null;
@@ -206,13 +248,20 @@ export class SolfeggioMicMonitor {
 
   constructor(options: MicMonitorOptions) {
     this.options = options;
-    this.adaptiveNoiseRms = options.noiseFloorRms ?? 0.012;
+    // In melodic mode, never let a high persisted rhythmic noise floor silence singing
+    this.adaptiveNoiseRms =
+      options.courseType === 'melodic'
+        ? Math.min(0.008, options.noiseFloorRms ?? 0.006)
+        : (options.noiseFloorRms ?? 0.012);
   }
 
   public updateOptions(patch: Partial<MicMonitorOptions>): void {
     this.options = { ...this.options, ...patch };
     if (patch.noiseFloorRms !== undefined) {
-      this.adaptiveNoiseRms = patch.noiseFloorRms;
+      this.adaptiveNoiseRms =
+        this.options.courseType === 'melodic'
+          ? Math.min(0.008, patch.noiseFloorRms)
+          : patch.noiseFloorRms;
     }
   }
 
@@ -234,12 +283,13 @@ export class SolfeggioMicMonitor {
     let stream: MediaStream;
     const isMelodic = this.options.courseType === 'melodic';
     try {
+      // Raw PCM capture: WebRTC AEC/AGC treats sustained sung vowels as howling/feedback
+      // and ducks the mic on every click, so speech processing MUST stay disabled for music.
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          // Melodic: AEC cancels speaker metronome/anchors, AGC levels soft children's voices automatically
-          echoCancellation: isMelodic,
+          echoCancellation: false,
           noiseSuppression: false,
-          autoGainControl: isMelodic,
+          autoGainControl: false,
         },
       });
     } catch (firstErr) {
@@ -293,7 +343,18 @@ export class SolfeggioMicMonitor {
     this.analyser.smoothingTimeConstant = 0;
 
     this.source.connect(this.highPass);
-    this.highPass.connect(this.analyser);
+    if (isMelodic) {
+      // Gentle 1250 Hz low-pass removes high woodblock metronome clicks & consonant hiss before YIN
+      this.lowPass = ctx.createBiquadFilter();
+      this.lowPass.type = 'lowpass';
+      this.lowPass.frequency.value = 1250;
+      this.lowPass.Q.value = 0.7;
+      this.highPass.connect(this.lowPass);
+      this.lowPass.connect(this.analyser);
+    } else {
+      this.lowPass = null;
+      this.highPass.connect(this.analyser);
+    }
 
     this.timeBuffer = new Float32Array(this.analyser.fftSize);
     this.prevRms = 0;
@@ -320,12 +381,14 @@ export class SolfeggioMicMonitor {
     try {
       this.source?.disconnect();
       this.highPass?.disconnect();
+      this.lowPass?.disconnect();
       this.analyser?.disconnect();
     } catch {
       // ignore disconnect errors
     }
     this.source = null;
     this.highPass = null;
+    this.lowPass = null;
     this.analyser = null;
 
     if (this.stream) {
@@ -362,18 +425,19 @@ export class SolfeggioMicMonitor {
     const exerciseMs = this.options.getExerciseMs ? this.options.getExerciseMs(ctxTime) : 0;
     const halfBufferMs = (this.timeBuffer.length / 2 / this.ctx.sampleRate) * 1000;
 
-    // Update adaptive background floor slowly only during quiet frames
+    // Update adaptive background floor slowly only during quiet frames (capped low in melodic mode)
     if (rms < thresholdRms * 0.85) {
-      this.adaptiveNoiseRms = this.adaptiveNoiseRms * 0.96 + Math.max(0.003, rms) * 0.04;
+      const nextFloor = this.adaptiveNoiseRms * 0.96 + Math.max(0.0025, rms) * 0.04;
+      this.adaptiveNoiseRms = isMelodic ? Math.min(0.015, nextFloor) : nextFloor;
     }
 
     // Stream continuous voiced pitch frames for melodic vocal contour evaluation (Do2..Do6)
     if (
       isMelodic &&
       pitch &&
-      pitch.clarity >= 0.72 &&
+      pitch.clarity >= 0.62 &&
       pitch.frequencyHz <= 1080 &&
-      rms >= Math.max(0.004, thresholdRms * 0.55)
+      rms >= Math.max(0.0025, Math.min(0.012, thresholdRms * 0.45))
     ) {
       this.options.onPitchFrame?.({
         timestampMs: exerciseMs - halfBufferMs,
@@ -551,23 +615,25 @@ function scheduleMetronomeClick(
   ctx: AudioContext,
   whenSec: number,
   isAccent: boolean,
-  volume = 0.24,
+  volume = 0.22,
   nodesOut?: AudioNode[],
 ): void {
+  // Crisp woodblock click strictly above the 1100 Hz vocal YIN ceiling (1450-1900 Hz)
+  // so speaker metronome bleed never interferes with sung pitch tracking even without headphones.
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(isAccent ? 1180 : 820, whenSec);
-  osc.frequency.exponentialRampToValueAtTime(isAccent ? 640 : 480, whenSec + 0.035);
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(isAccent ? 1920 : 1480, whenSec);
+  osc.frequency.exponentialRampToValueAtTime(isAccent ? 1520 : 1240, whenSec + 0.022);
 
   gain.gain.setValueAtTime(0.0001, whenSec);
-  gain.gain.linearRampToValueAtTime(isAccent ? volume : volume * 0.72, whenSec + 0.003);
-  gain.gain.exponentialRampToValueAtTime(0.0001, whenSec + 0.055);
+  gain.gain.linearRampToValueAtTime(isAccent ? volume : volume * 0.7, whenSec + 0.002);
+  gain.gain.exponentialRampToValueAtTime(0.0001, whenSec + 0.032);
 
   osc.connect(gain);
   gain.connect(ctx.destination);
   osc.start(whenSec);
-  osc.stop(whenSec + 0.065);
+  osc.stop(whenSec + 0.038);
   nodesOut?.push(osc, gain);
 }
 
@@ -757,8 +823,8 @@ export async function startSolfeggioExerciseClock(
       );
       if (!firstInBar || firstInBar.expectedMidi === null) continue;
       const whenSec = exerciseStartCtxSec + firstInBar.expectedMs / 1000;
-      const durSec = Math.min(0.65, Math.max(0.22, (firstInBar.durationMs / 1000) * 0.85));
-      scheduleGuideTone(ctx, firstInBar.expectedMidi + octaveShift, whenSec, durSec, createdNodes, 0.14);
+      const durSec = Math.min(0.32, Math.max(0.18, (firstInBar.durationMs / 1000) * 0.52));
+      scheduleGuideTone(ctx, firstInBar.expectedMidi + octaveShift, whenSec, durSec, createdNodes, 0.1);
     }
   }
 

@@ -822,7 +822,9 @@ export function generateSolfeggioExercise(params: GenerateSolfeggioParams): Solf
   }
 
   const clefDirective = mod.courseType === 'rhythmic' ? '\\clef N' : '\\clef G2';
-  const header = `\\tempo ${bpm} . \\staff{score} ${clefDirective} \\ts ${timeSignature.numerator} ${timeSignature.denominator} \\tuning piano`;
+  // Explicit \instrument piano sets alphaTab displayTranspositionPitch=0 so C4 renders as middle C (not guitar C5)
+  const instrumentDirective = mod.courseType === 'melodic' ? ' \\instrument piano' : '';
+  const header = `\\tempo ${bpm} . \\staff{score} ${clefDirective} \\ts ${timeSignature.numerator} ${timeSignature.denominator} \\tuning piano${instrumentDirective}`;
   const alphaTex = `${header} ${barTexStrings.join(' | ')} |`;
 
   const preCountBeats = isCompound ? 6 : timeSignature.numerator;
@@ -866,8 +868,8 @@ export function computeSolfeggioSeal(
   return 'bronze';
 }
 
-const VOCAL_PERFECT_MS = 100;
-const VOCAL_GOOD_MS = 190;
+const VOCAL_PERFECT_MS = 105;
+const VOCAL_GOOD_MS = 200;
 
 function computeMedian(values: number[]): number {
   if (values.length === 0) return 0;
@@ -1009,11 +1011,14 @@ function evaluateVocalMelodicPerformance(
     );
     if (noteFrames.length < 2) {
       noteFrames = adjustedFrames.filter(
-        (f) => f.adjustedMs >= ev.expectedMs - 40 && f.adjustedMs <= ev.endMs + 40,
+        (f) => f.adjustedMs >= ev.expectedMs - 60 && f.adjustedMs <= ev.endMs + 60,
       );
     }
 
-    if (noteFrames.length < 2) {
+    const minRequiredFrames =
+      dur <= 450 && noteFrames.length === 1 && noteFrames[0].clarity >= 0.75 ? 1 : 2;
+
+    if (noteFrames.length < minRequiredFrames) {
       missedCount += 1;
       prevSoundedExpectedMidi = ev.expectedMidi;
       prevWasRest = false;
@@ -1111,7 +1116,8 @@ function evaluateVocalMelodicPerformance(
       expectedMidi !== null &&
       pitchClassOf(prevSoundedExpectedMidi) === pitchClassOf(expectedMidi);
 
-    const entryWindowStart = ev.expectedMs - 210;
+    const entryLeadMs = Math.min(180, Math.round(dur * 0.42));
+    const entryWindowStart = ev.expectedMs - entryLeadMs;
     const entryWindowEnd = Math.min(ev.endMs, ev.expectedMs + Math.max(260, Math.round(dur * 0.55)));
     let detectedEntryMs: number | null = null;
 
@@ -1184,7 +1190,14 @@ function evaluateVocalMelodicPerformance(
         }
       }
       if (detectedEntryMs === null) {
-        detectedEntryMs = winningList[0].adjustedMs;
+        // Avoid +coreLeadIn (+130ms) late bias by checking from entryWindowStart first
+        const earliestInNote = adjustedFrames.find(
+          (f) =>
+            f.adjustedMs >= entryWindowStart &&
+            f.adjustedMs <= coreEnd &&
+            groupKeyOf(f.midi) === winningKey,
+        );
+        detectedEntryMs = earliestInNote ? earliestInNote.adjustedMs : winningList[0].adjustedMs;
       }
     }
 
@@ -1741,7 +1754,7 @@ export function inferVocalOctaveShift(
 ): MelodicVoiceOctaveShift | null {
   if (exercise.courseType !== 'melodic') return null;
   const validFrames = pitchFrames.filter(
-    (f) => Number.isFinite(f.midi) && f.clarity >= 0.74 && f.timestampMs >= -150,
+    (f) => Number.isFinite(f.midi) && f.clarity >= 0.65 && f.timestampMs >= -150,
   );
   if (validFrames.length < 8) return null;
 

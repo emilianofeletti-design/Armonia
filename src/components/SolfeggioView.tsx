@@ -133,6 +133,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   });
   const [evaluation, setEvaluation] = useState<SolfeggioEvaluationResult | null>(null);
   const [outcome, setOutcome] = useState<RecordedSolfeggioOutcome | null>(null);
+  const [lastVocalFramesCount, setLastVocalFramesCount] = useState<number>(0);
   const [micError, setMicError] = useState<string>('');
   const [micTesting, setMicTesting] = useState<boolean>(false);
   const [tapFlash, setTapFlash] = useState<boolean>(false);
@@ -177,6 +178,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   const tapCalDeltasRef = useRef<number[]>([]);
   const midiHandleRef = useRef<MidiListenerHandle | null>(null);
   const rafLoopRef = useRef<number | null>(null);
+  const lastTelemetryUiMsRef = useRef<number>(0);
+  const lastProgressUiMsRef = useRef<number>(0);
   const calTimersRef = useRef<number[]>([]);
   const mainStoreRef = useRef(mainStore);
   mainStoreRef.current = mainStore;
@@ -282,7 +285,13 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       sensitivity: micSensitivity,
       noiseFloorRms,
       allowOctaveEquivalent,
-      onTelemetry: (snap) => setTelemetry(snap),
+      onTelemetry: (snap) => {
+        const now = performance.now();
+        if (now - lastTelemetryUiMsRef.current >= 80) {
+          lastTelemetryUiMsRef.current = now;
+          setTelemetry(snap);
+        }
+      },
     });
     try {
       await monitor.start();
@@ -394,6 +403,10 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     stopPreview();
     stopMicTest();
     setCourseType(nextCourse);
+    if (nextCourse === 'melodic' && inputMode === 'tap') {
+      setInputMode('mic');
+      updatePrefsInStore({ preferredInputMode: 'mic' });
+    }
     const defaultId = getDefaultModuleForCourse(nextCourse);
     const modDef = progression[defaultId].module;
     setSelectedModuleId(defaultId);
@@ -648,7 +661,13 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
         sensitivity: micSensitivity,
         noiseFloorRms,
         allowOctaveEquivalent,
-        onTelemetry: (snap) => setTelemetry(snap),
+        onTelemetry: (snap) => {
+          const now = performance.now();
+          if (now - lastTelemetryUiMsRef.current >= 85) {
+            lastTelemetryUiMsRef.current = now;
+            setTelemetry(snap);
+          }
+        },
         onPitchFrame: (frame) => {
           const clock = clockRef.current;
           if (!clock) return;
@@ -711,8 +730,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
     if (micMonitorRef.current) {
       micMonitorRef.current.updateOptions({
-        getExerciseMs: (ctxTimeSec) =>
-          (ctxTimeSec - clock.exerciseStartCtxSec) * 1000 - clock.reportedOutputLatencyMs,
+        // Share the exact same output-timestamp clock used by the visual cursor & speaker audio
+        getExerciseMs: () => clock.getCurrentOutputExerciseMs(),
       });
     }
 
@@ -723,6 +742,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       const recordedPitchFrames = [...pitchFramesRef.current];
       lastCapturedEventsRef.current = recordedEvents;
       lastPitchFramesRef.current = recordedPitchFrames;
+      setLastVocalFramesCount(recordedPitchFrames.length);
       stopActiveRun();
 
       const effectiveLatency = inputMode === 'mic' ? latencyOffsetMs : audioOutputLatencyMs;
@@ -808,7 +828,11 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
       if (outputMs <= exercise.totalDurationMs + 260) {
         setPhase('performing');
-        setProgressMs(Math.min(exercise.totalDurationMs, Math.max(0, outputMs)));
+        const now = performance.now();
+        if (now - lastProgressUiMsRef.current >= 30) {
+          lastProgressUiMsRef.current = now;
+          setProgressMs(Math.min(exercise.totalDurationMs, Math.max(0, outputMs)));
+        }
         rafLoopRef.current = window.requestAnimationFrame(tick);
         return;
       }
@@ -1133,9 +1157,13 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             standMode ? 'bg-white rounded-2xl border p-2.5 sm:px-4' : 'pb-3 sm:pb-4'
           }`}
         >
-          {/* Input Mode Switcher — 3 roomy buttons on mobile (MIDI tucked into Opzioni), 4 on desktop */}
-          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 w-full lg:w-auto">
-            {INPUT_OPTIONS.map((opt) => {
+          {/* Input Mode Switcher — hide pitchless Tap in Melodic mode so singers go straight to Voce/Tastiera */}
+          <div
+            className={`grid ${
+              courseType === 'melodic' ? 'grid-cols-2' : 'grid-cols-3'
+            } sm:flex sm:flex-wrap items-center gap-1.5 w-full lg:w-auto`}
+          >
+            {INPUT_OPTIONS.filter((opt) => !(courseType === 'melodic' && opt.id === 'tap')).map((opt) => {
               const Icon = opt.icon;
               const active = inputMode === opt.id;
               const desktopLabel =
@@ -1546,8 +1574,11 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-[#171A2B]">
               <span className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: accentHex }} />
               <span>
-                In corso · {capturedCount} rilevati
-                {lastLiveEventText ? ` · ${lastLiveEventText}` : ''}
+                {courseType === 'melodic' && inputMode === 'mic'
+                  ? telemetry.pitch
+                    ? `Voce rilevata: ${midiToItalianLabel(telemetry.pitch.midi)}`
+                    : 'In ascolto della voce…'
+                  : `In corso · ${capturedCount} rilevati${lastLiveEventText ? ` · ${lastLiveEventText}` : ''}`}
               </span>
             </div>
           )}
@@ -1825,6 +1856,29 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Clear diagnostic notice if microphone captured zero/near-zero voice frames */}
+            {evaluation.courseType === 'melodic' &&
+              evaluation.inputMode === 'mic' &&
+              lastVocalFramesCount < 4 && (
+                <div className="rounded-2xl border border-[#EFE2C6] bg-[#FDFBF4] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="text-xs font-semibold text-[#8C5A08]">
+                      Segnale vocale non rilevato dal microfono
+                    </div>
+                    <p className="text-xs text-[#555C78]">
+                      Il browser non ha ricevuto audio vocale sufficiente. Controlla che il microfono di sistema non sia muto (o bloccato) e usa «Prova voce» sopra per verificare che la nota appaia mentre canti.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void toggleMicTest()}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-[#8C5A08] text-white text-xs font-semibold hover:bg-[#734A06] transition-colors shrink-0"
+                  >
+                    {micTesting ? 'Ferma prova' : 'Prova voce ora'}
+                  </button>
+                </div>
+              )}
 
             {/* Only shown if an advanced user manually turned OFF automatic octave matching */}
             {evaluation.courseType === 'melodic' &&
