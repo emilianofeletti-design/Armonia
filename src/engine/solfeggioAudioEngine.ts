@@ -643,6 +643,97 @@ function scheduleMetronomeClick(
   nodesOut?.push(osc, gain);
 }
 
+const rhythmicClapBufferCache = new Map<number, AudioBuffer>();
+
+function getOrCreateRhythmicClapBuffer(ctx: AudioContext): AudioBuffer {
+  const cached = rhythmicClapBufferCache.get(ctx.sampleRate);
+  if (cached) return cached;
+  const length = Math.max(256, Math.floor(ctx.sampleRate * 0.045));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  // Deterministic crisp noise burst (two micro-transients like a natural hand clap / snare rim)
+  let seed = 0x517cc1b7;
+  for (let i = 0; i < length; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const white = (seed / 0xffffffff) * 2 - 1;
+    const t = i / ctx.sampleRate;
+    const flapEnv =
+      Math.exp(-t * 140) * 0.75 +
+      (t > 0.009 ? Math.exp(-(t - 0.009) * 115) * 0.65 : 0);
+    data[i] = white * flapEnv;
+  }
+  rhythmicClapBufferCache.set(ctx.sampleRate, buffer);
+  return buffer;
+}
+
+function scheduleRhythmicGuideHit(
+  ctx: AudioContext,
+  whenSec: number,
+  isAccent: boolean,
+  durSec: number,
+  nodesOut: AudioNode[],
+  volume = 0.56,
+): void {
+  // 1. Punchy low-mid hand-drum / conga attack (distinct from the 1480-1920 Hz metronome click)
+  const drumOsc = ctx.createOscillator();
+  const drumGain = ctx.createGain();
+  drumOsc.type = 'sine';
+  drumOsc.frequency.setValueAtTime(isAccent ? 310 : 255, whenSec);
+  drumOsc.frequency.exponentialRampToValueAtTime(isAccent ? 128 : 108, whenSec + 0.055);
+
+  drumGain.gain.setValueAtTime(0.0001, whenSec);
+  drumGain.gain.linearRampToValueAtTime(volume * (isAccent ? 0.85 : 0.7), whenSec + 0.003);
+  drumGain.gain.exponentialRampToValueAtTime(0.0001, whenSec + 0.095);
+
+  drumOsc.connect(drumGain);
+  drumGain.connect(ctx.destination);
+  drumOsc.start(whenSec);
+  drumOsc.stop(whenSec + 0.105);
+  nodesOut.push(drumOsc, drumGain);
+
+  // 2. Crisp hand-clap / rim snap transient so subdivisions & syncopations cut through clearly
+  const clapSrc = ctx.createBufferSource();
+  clapSrc.buffer = getOrCreateRhythmicClapBuffer(ctx);
+  const clapFilter = ctx.createBiquadFilter();
+  clapFilter.type = 'bandpass';
+  clapFilter.frequency.setValueAtTime(isAccent ? 1250 : 1050, whenSec);
+  clapFilter.Q.setValueAtTime(1.4, whenSec);
+  const clapGain = ctx.createGain();
+  clapGain.gain.setValueAtTime(volume * (isAccent ? 0.92 : 0.78), whenSec);
+
+  clapSrc.connect(clapFilter);
+  clapFilter.connect(clapGain);
+  clapGain.connect(ctx.destination);
+  clapSrc.start(whenSec);
+  clapSrc.stop(whenSec + 0.048);
+  nodesOut.push(clapSrc, clapFilter, clapGain);
+
+  // 3. Gentle warm duration sustain on longer notes so half/whole/tied notes clearly differ from rests
+  if (durSec >= 0.24) {
+    const bodyOsc = ctx.createOscillator();
+    const bodyFilter = ctx.createBiquadFilter();
+    const bodyGain = ctx.createGain();
+    bodyOsc.type = 'triangle';
+    bodyOsc.frequency.setValueAtTime(isAccent ? 196 : 164.81, whenSec);
+    bodyFilter.type = 'lowpass';
+    bodyFilter.frequency.setValueAtTime(520, whenSec);
+
+    const holdPeak = volume * 0.16;
+    const releaseEnd = whenSec + Math.max(0.18, durSec * 0.9);
+    bodyGain.gain.setValueAtTime(0.0001, whenSec);
+    bodyGain.gain.linearRampToValueAtTime(holdPeak, whenSec + 0.014);
+    bodyGain.gain.exponentialRampToValueAtTime(holdPeak * 0.35, whenSec + durSec * 0.7);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
+
+    bodyOsc.connect(bodyFilter);
+    bodyFilter.connect(bodyGain);
+    bodyGain.connect(ctx.destination);
+    bodyOsc.start(whenSec);
+    bodyOsc.stop(releaseEnd + 0.015);
+    nodesOut.push(bodyOsc, bodyFilter, bodyGain);
+  }
+}
+
 export function playMetronomePulseNow(ctx: AudioContext, isAccent = true): void {
   scheduleMetronomeClick(ctx, ctx.currentTime + 0.015, isAccent, 0.26);
 }
@@ -834,12 +925,15 @@ export async function startSolfeggioExerciseClock(
     const isCompound = exercise.timeSignature.numerator === 6 && exercise.timeSignature.denominator === 8;
     const clicksPerBar = isCompound ? 6 : exercise.timeSignature.numerator;
     const stepSec = isCompound ? 60 / exercise.bpm / 2 : 60 / exercise.bpm;
+    // Keep the metronome slightly softer when the rhythmic clap/drum guide is playing in foreground
+    const metroVol =
+      exercise.courseType === 'rhythmic' && options.guideEnabled ? 0.13 : 0.22;
 
     for (let bar = 0; bar < exercise.barsCount; bar++) {
       for (let beat = 0; beat < clicksPerBar; beat++) {
         const clickSec = exerciseStartCtxSec + (bar * clicksPerBar + beat) * stepSec;
         const isAccent = beat === 0 || (isCompound && beat === 3);
-        scheduleMetronomeClick(ctx, clickSec, isAccent, 0.22, createdNodes);
+        scheduleMetronomeClick(ctx, clickSec, isAccent, metroVol, createdNodes);
       }
     }
   }
@@ -849,7 +943,7 @@ export async function startSolfeggioExerciseClock(
     for (let i = 0; i < exercise.events.length; i++) {
       const ev = exercise.events[i];
       if (ev.isRest || ev.isTiedContinuation || ev.expectedMidi === null) continue;
-      // Combine any immediately tied continuation events so sung/played notes sustain seamlessly
+      // Combine any immediately tied continuation events so sung/played/clapped notes sustain seamlessly
       let combinedMs = ev.durationMs;
       for (let j = i + 1; j < exercise.events.length; j++) {
         const nextEv = exercise.events[j];
@@ -860,7 +954,7 @@ export async function startSolfeggioExerciseClock(
         }
       }
       const whenSec = exerciseStartCtxSec + ev.expectedMs / 1000;
-      const durSec = Math.max(0.16, (combinedMs / 1000) * 0.88);
+      const durSec = Math.max(0.14, (combinedMs / 1000) * 0.88);
       if (exercise.courseType === 'melodic') {
         if (guideTimbre === 'voice') {
           scheduleVocalSolfeggioNote(ctx, ev.expectedMidi + octaveShift, whenSec, durSec, createdNodes, {
@@ -871,7 +965,7 @@ export async function startSolfeggioExerciseClock(
           scheduleGuideTone(ctx, ev.expectedMidi + octaveShift, whenSec, durSec, createdNodes, 0.15);
         }
       } else {
-        scheduleMetronomeClick(ctx, whenSec, ev.beatInBar === 1, 0.14, createdNodes);
+        scheduleRhythmicGuideHit(ctx, whenSec, ev.beatInBar === 1, durSec, createdNodes, 0.58);
       }
     }
   } else if (

@@ -146,6 +146,9 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
   // Preview & standalone reference cue audio state
   const [isPreviewing, setIsPreviewing] = useState<boolean>(false);
+  const [previewStage, setPreviewStage] = useState<'idle' | 'count-in' | 'performing'>('idle');
+  const [previewCountBeat, setPreviewCountBeat] = useState<number>(0);
+  const [previewProgressMs, setPreviewProgressMs] = useState<number>(0);
   const [isPlayingRefCue, setIsPlayingRefCue] = useState<boolean>(false);
 
   // Calibration state (supports both Mic and Tap/Keyboard/MIDI output sync)
@@ -172,6 +175,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   const clockRef = useRef<ScheduledExerciseClock | null>(null);
   const previewClockRef = useRef<ScheduledExerciseClock | null>(null);
   const previewTimerRef = useRef<number | null>(null);
+  const previewRafRef = useRef<number | null>(null);
   const previewEpochRef = useRef<number>(0);
   const refCueStopRef = useRef<(() => void) | null>(null);
   const refCueTimerRef = useRef<number | null>(null);
@@ -213,6 +217,10 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
   const stopPreview = useCallback(() => {
     previewEpochRef.current += 1;
+    if (previewRafRef.current !== null) {
+      window.cancelAnimationFrame(previewRafRef.current);
+      previewRafRef.current = null;
+    }
     if (previewTimerRef.current !== null) {
       window.clearTimeout(previewTimerRef.current);
       previewTimerRef.current = null;
@@ -231,6 +239,9 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     }
     setIsPlayingRefCue(false);
     setIsPreviewing(false);
+    setPreviewStage('idle');
+    setPreviewCountBeat(0);
+    setPreviewProgressMs(0);
   }, []);
 
   const stopActiveRun = useCallback(() => {
@@ -650,9 +661,42 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     }
     previewClockRef.current = clock;
     setIsPreviewing(true);
+    setPreviewStage('count-in');
+    setPreviewCountBeat(1);
+    setPreviewProgressMs(0);
 
-    const totalMs =
-      exercise.preCountBeats * exercise.preCountBeatMs + exercise.totalDurationMs + 320;
+    let lastUiUpdatePerf = 0;
+    const preCountTotalMs = exercise.preCountBeats * exercise.preCountBeatMs;
+    const tickPreview = () => {
+      if (previewClockRef.current !== clock || previewEpochRef.current !== myEpoch) return;
+      const outMs = clock.getCurrentOutputExerciseMs();
+      if (outMs < 0) {
+        const elapsedPre = Math.max(0, preCountTotalMs + outMs);
+        const beatNum = Math.min(
+          exercise.preCountBeats,
+          Math.max(1, Math.floor(elapsedPre / exercise.preCountBeatMs) + 1),
+        );
+        setPreviewStage('count-in');
+        setPreviewCountBeat(beatNum);
+        setPreviewProgressMs(0);
+        previewRafRef.current = window.requestAnimationFrame(tickPreview);
+        return;
+      }
+      if (outMs <= exercise.totalDurationMs + 180) {
+        setPreviewStage('performing');
+        const now = performance.now();
+        if (now - lastUiUpdatePerf >= 28) {
+          lastUiUpdatePerf = now;
+          setPreviewProgressMs(Math.min(exercise.totalDurationMs, Math.max(0, outMs)));
+        }
+        previewRafRef.current = window.requestAnimationFrame(tickPreview);
+        return;
+      }
+      stopPreview();
+    };
+    previewRafRef.current = window.requestAnimationFrame(tickPreview);
+
+    const totalMs = preCountTotalMs + exercise.totalDurationMs + 340;
     previewTimerRef.current = window.setTimeout(() => {
       if (previewClockRef.current === clock) {
         stopPreview();
@@ -1622,14 +1666,17 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             </div>
           )}
 
-          {phase === 'count-in' && (
+          {((phase === 'count-in') || (isPreviewing && previewStage === 'count-in')) && (
             <div className="flex items-center gap-2.5 text-sm font-semibold">
-              <span className="text-xs uppercase tracking-wider text-[#555C78]">Preparati</span>
+              <span className="text-xs uppercase tracking-wider text-[#555C78]">
+                {isPreviewing ? 'Ascolto · Preparati' : 'Preparati'}
+              </span>
               <div className="flex items-center gap-1.5">
                 {Array.from({ length: exercise.preCountBeats }, (_, idx) => {
                   const beat = idx + 1;
-                  const active = beat === preCountNumber;
-                  const passed = beat < preCountNumber;
+                  const currentBeat = isPreviewing ? previewCountBeat : preCountNumber;
+                  const active = beat === currentBeat;
+                  const passed = beat < currentBeat;
                   return (
                     <span
                       key={beat}
@@ -1662,15 +1709,26 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               </span>
             </div>
           )}
+
+          {isPreviewing && previewStage === 'performing' && (
+            <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-[#5562C8]">
+              <Volume2 className="w-3.5 h-3.5 animate-pulse" />
+              <span>
+                {courseType === 'rhythmic'
+                  ? 'Riproduzione ritmo (battito + metronomo)…'
+                  : 'Riproduzione esempio guidato…'}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* alphaTab Dynamic Sheet Music Canvas */}
         <AlphaTabScore
           exercise={exercise}
           courseType={exercise.courseType}
-          isCountingIn={phase === 'intro' || phase === 'count-in'}
-          isPerforming={phase === 'performing'}
-          progressMs={progressMs}
+          isCountingIn={phase === 'intro' || phase === 'count-in' || (isPreviewing && previewStage === 'count-in')}
+          isPerforming={phase === 'performing' || (isPreviewing && previewStage === 'performing')}
+          progressMs={isPreviewing ? previewProgressMs : progressMs}
           beatResults={evaluation?.beatResults ?? null}
           focusedStandMode={standMode}
         />
