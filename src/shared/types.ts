@@ -42,6 +42,7 @@ export interface VisualHint {
   highlightRootMidi?: number;
   clef?: 'treble' | 'bass';
   formulaText?: string;
+  preferFlats?: boolean;
 }
 
 export interface KeyboardAnswerSpec {

@@ -25,6 +25,7 @@ import {
   calculateQuestionScore,
   computeSessionAnalytics,
   evaluateKeyboardAnswer,
+  extractActiveWeakConcepts,
   generateDeterministicSequence,
   generatePlacementExamSequence,
   generateTargetedReviewSequence,
@@ -113,6 +114,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [isPlacementExam, setIsPlacementExam] = useState<boolean>(false);
   const [placementTarget, setPlacementTarget] = useState<TopicId>(placementTargetTopic);
   const [reviewHeadline, setReviewHeadline] = useState<string>('');
+  const [reviewCardReasons, setReviewCardReasons] = useState<Record<string, string>>({});
   const [questions, setQuestions] = useState<MusicQuestion[]>([]);
   const [sessionSeed, setSessionSeed] = useState<number>(0);
   const [currentIndex, setCurrentIndex] = useState<number>(0);
@@ -217,14 +219,8 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
 
       const seed = (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
       const existingMastery = masteryMap[targetTopic];
-      const weakConcepts = Array.from(
-        new Set(
-          sessions
-            .filter((s) => s.topicId === targetTopic)
-            .slice(0, 5)
-            .flatMap((s) => s.weakConcepts ?? []),
-        ),
-      ).slice(0, 20);
+      const activeWeak = extractActiveWeakConcepts(sessions, masteryMap, targetTopic);
+      const weakConcepts = (activeWeak.byTopic[targetTopic] ?? []).slice(0, 20);
 
       const seq = generateDeterministicSequence({
         topicId: targetTopic,
@@ -239,6 +235,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       setIsTargetedReview(false);
       setIsPlacementExam(false);
       setReviewHeadline('');
+      setReviewCardReasons({});
       setTopicId(targetTopic);
       setMode(targetMode);
       setSkillLevel(targetLevel);
@@ -277,6 +274,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     setIsTargetedReview(true);
     setIsPlacementExam(false);
     setReviewHeadline(plan.headline);
+    setReviewCardReasons(plan.cardReasons);
     setTopicId(plan.primaryTopicId);
     setMode(plan.questions[0]?.mode ?? 'quiz');
     setSkillLevel(profile.skillLevel);
@@ -313,6 +311,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       setIsTargetedReview(false);
       setPlacementTarget(targetTopicId);
       setReviewHeadline('');
+      setReviewCardReasons({});
       setTopicId(plan.prerequisiteTopicId);
       setMode('quiz');
       setSkillLevel('intermediate');
@@ -382,18 +381,19 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const usingKeyboardAnswer = canUseKeyboardAnswer && answerInputMode === 'keyboard';
 
   const setupReviewPreview = useMemo(() => {
-    const weakSet = new Set(sessions.slice(0, 14).flatMap((s) => s.weakConcepts ?? []));
+    const activeWeakCount = extractActiveWeakConcepts(sessions, masteryMap).allTags.length;
     const nowMs = Date.now();
-    const dueCount = Object.values(masteryMap).filter(
-      (m) => m && m.questionsAnswered > 0 && new Date(m.nextReviewAt).getTime() <= nowMs,
-    ).length;
-    if (weakSet.size > 0) {
-      return `${weakSet.size} ${weakSet.size === 1 ? 'concetto debole' : 'concetti deboli'} da consolidare · 5 flashcard mirate`;
+    const dueCount = Object.values(masteryMap).filter((m) => {
+      const passed = Boolean(m && m.quizMastery >= 85 && m.earMastery >= 80);
+      return Boolean(!passed && m && m.questionsAnswered > 0 && new Date(m.nextReviewAt).getTime() <= nowMs);
+    }).length;
+    if (activeWeakCount > 0) {
+      return `${activeWeakCount} ${activeWeakCount === 1 ? 'concetto debole attivo' : 'concetti deboli attivi'} da consolidare · 5 flashcard mirate`;
     }
     if (dueCount > 0) {
       return `${dueCount} ${dueCount === 1 ? 'modulo in scadenza' : 'moduli in scadenza'} · ripasso lampo da 5 domande`;
     }
-    return 'Riscaldamento lampo · 5 domande dai tuoi argomenti prioritari';
+    return 'Riscaldamento lampo · 5 domande dai tuoi argomenti attuali';
   }, [masteryMap, sessions]);
 
   const commitAnswerRecord = useCallback(
@@ -904,6 +904,12 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 {isTargetedReview && (
                   <>
                     <span className="font-semibold text-[#9E4F7E]">Ripasso Mirato</span>
+                    {reviewCardReasons[currentQuestion.id] && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[#9E4F7E]">{reviewCardReasons[currentQuestion.id]}</span>
+                      </>
+                    )}
                     <span aria-hidden="true">·</span>
                   </>
                 )}
@@ -1019,6 +1025,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
             <MusicalStaffSvg
               midiNotes={currentQuestion.visualHint.midiNotes}
               showNoteLabels={isAnswered}
+              preferFlats={currentQuestion.visualHint.preferFlats}
             />
           )}
 

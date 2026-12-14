@@ -17,6 +17,7 @@ import type { SolfeggioModuleId, SolfeggioModuleMastery } from '../shared/solfeg
 import {
   SEAL_LABELS,
   buildDailyStudyRecommendations,
+  extractActiveWeakConcepts,
   toLocalIsoDate,
 } from '../shared/learningEngine';
 import type {
@@ -77,24 +78,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     recommendations.find((r) => progression.byTopic[r.topicId].unlocked) ?? recommendations[0];
   const topLesson = getLessonById(topRec.topicId);
 
-  const recentWeakSet = new Set(
-    sessions.slice(0, 14).flatMap((s) => s.weakConcepts ?? []),
-  );
+  const activeWeak = extractActiveWeakConcepts(sessions, masteryMap);
+  const activeWeakCount = activeWeak.allTags.length;
   const dueReviewCount = recommendations.filter((r) => {
     const m = masteryMap[r.topicId];
+    const alreadyMastered = Boolean(m && m.quizMastery >= 85 && m.earMastery >= 80);
     return Boolean(
-      progression.byTopic[r.topicId].unlocked &&
+      !alreadyMastered &&
+        progression.byTopic[r.topicId].unlocked &&
         m &&
         m.questionsAnswered > 0 &&
         r.dueForReview,
     );
   }).length;
   const flashHeadline =
-    recentWeakSet.size > 0
-      ? `${recentWeakSet.size} ${recentWeakSet.size === 1 ? 'concetto debole' : 'concetti deboli'} rilevati nelle ultime sessioni`
+    activeWeakCount > 0
+      ? `${activeWeakCount} ${activeWeakCount === 1 ? 'concetto debole attivo' : 'concetti deboli attivi'} da consolidare`
       : dueReviewCount > 0
         ? `${dueReviewCount} ${dueReviewCount === 1 ? 'modulo' : 'moduli'} pronti per il ripasso programmato`
-        : 'Riscaldamento veloce dai tuoi argomenti prioritari';
+        : 'Riscaldamento veloce dai tuoi argomenti attuali';
 
   const todayIso = toLocalIsoDate(new Date());
   const todayQuestions = sessions

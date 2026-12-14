@@ -26,6 +26,7 @@ import {
   computeTopicSeal,
   createSeededRng,
   evaluateKeyboardAnswer,
+  extractActiveWeakConcepts,
   generateDeterministicSequence,
   generatePlacementExamSequence,
   generateTargetedReviewSequence,
@@ -1625,6 +1626,9 @@ async function main() {
   await runTest('Interactive keyboardAnswer specs exist across buildable quiz modules including modules 07-12', () => {
     const buildableTopics: TopicId[] = [
       'notazione',
+      'scala-cromatica',
+      'scale-maggiori',
+      'scala-minore-naturale',
       'intervalli',
       'triadi',
       'rivolti-triadi',
@@ -2505,9 +2509,13 @@ async function main() {
       ['Soft child E4 low amplitude', 329.63, 64, { harmonics: [0.9, 0.4, 0.2], noiseAmp: 0.16, vibratoCents: 15 }],
     ];
 
+    const prepared = cases.map(([label, hz, expMidi, opts]) => ({
+      label,
+      expMidi,
+      buf: synthVoice(hz, opts),
+    }));
     const t0 = performance.now();
-    for (const [label, hz, expMidi, opts] of cases) {
-      const buf = synthVoice(hz, opts);
+    for (const { label, expMidi, buf } of prepared) {
       const res = detectPitchYin(buf, sr);
       assert.ok(res !== null, `Expected pitch detection for ${label}`);
       assert.equal(
@@ -2517,7 +2525,7 @@ async function main() {
       );
       assert.ok(res.clarity >= 0.62, `Expected clarity >= 0.62 for ${label}, got ${res.clarity}`);
     }
-    const avgMs = (performance.now() - t0) / cases.length;
+    const avgMs = (performance.now() - t0) / prepared.length;
     assert.ok(avgMs < 5.5, `Expected downsampled YIN avg < 5.5ms/frame, got ${avgMs.toFixed(2)}ms`);
   });
 
@@ -2552,6 +2560,295 @@ async function main() {
       assert.equal(res.wrongPitchCount, 0, `Expected 0 wrong pitches in ${modId}, got ${res.wrongPitchCount}`);
       assert.ok(res.overallAccuracyPct >= 90, `Expected >=90% overall in ${modId}, got ${res.overallAccuracyPct}%`);
       assert.equal(res.earnedSeal, 'gold');
+    }
+  });
+
+  await runTest('extractActiveWeakConcepts retires resolved historical errors once a newer session passes (>=85%) or mastery passes', () => {
+    const masteryMap: Partial<Record<TopicId, TopicMastery>> = {
+      'scala-cromatica': {
+        userId: 'u1',
+        topicId: 'scala-cromatica',
+        quizMastery: 88,
+        earMastery: 82,
+        questionsAnswered: 24,
+        correctAnswers: 21,
+        avgResponseMs: 3200,
+        bestScore: 980,
+        currentLevel: 3,
+        easeFactor: 2.6,
+        intervalDays: 12,
+        nextReviewAt: '2026-12-20T00:00:00Z',
+        recentHashes: [],
+      },
+    };
+    const sessions = [
+      {
+        id: 'new-pass',
+        userId: 'u1',
+        topicId: 'scala-cromatica' as TopicId,
+        mode: 'quiz' as PracticeMode,
+        skillLevel: 'beginner' as SkillLevel,
+        seed: 2,
+        totalQuestions: 8,
+        correctCount: 8,
+        accuracyPct: 100,
+        avgResponseMs: 2500,
+        totalScore: 950,
+        speedBonusTotal: 150,
+        maxStreak: 8,
+        weakConcepts: [],
+        completedAt: '2026-12-10T10:00:00.000Z',
+      },
+      {
+        id: 'old-mistake',
+        userId: 'u1',
+        topicId: 'scala-cromatica' as TopicId,
+        mode: 'quiz' as PracticeMode,
+        skillLevel: 'beginner' as SkillLevel,
+        seed: 1,
+        totalQuestions: 8,
+        correctCount: 4,
+        accuracyPct: 50,
+        avgResponseMs: 5200,
+        totalScore: 400,
+        speedBonusTotal: 0,
+        maxStreak: 2,
+        weakConcepts: ['st_tono_C', 'st_semitono_E'],
+        completedAt: '2026-12-01T10:00:00.000Z',
+      },
+      {
+        id: 'active-scale-err',
+        userId: 'u1',
+        topicId: 'scale-maggiori' as TopicId,
+        mode: 'quiz' as PracticeMode,
+        skillLevel: 'beginner' as SkillLevel,
+        seed: 3,
+        totalQuestions: 8,
+        correctCount: 5,
+        accuracyPct: 63,
+        avgResponseMs: 4900,
+        totalScore: 520,
+        speedBonusTotal: 20,
+        maxStreak: 3,
+        weakConcepts: ['ortografia_diatonica'],
+        completedAt: '2026-12-11T10:00:00.000Z',
+      },
+    ];
+
+    const summary = extractActiveWeakConcepts(sessions, masteryMap);
+    assert.ok(!summary.allTags.includes('st_tono_C'), 'Resolved chromatic mistake should be retired');
+    assert.ok(!summary.allTags.includes('st_semitono_E'), 'Resolved chromatic mistake should be retired');
+    assert.ok(summary.allTags.includes('ortografia_diatonica'), 'Unresolved current mistake must remain active');
+  });
+
+  await runTest('Passed scala-cromatica (semitones) does not outrank unpassed scale-maggiori or unlocked next modules', () => {
+    const profile: UserProfile = {
+      uid: 'u1',
+      displayName: 'Student',
+      skillLevel: 'beginner',
+      dailyGoalMinutes: 15,
+      dailyGoalQuestions: 12,
+      focusTopics: ['notazione', 'scala-cromatica', 'scale-maggiori'],
+      reminderEnabled: false,
+      reminderTime: '19:00',
+      reminderDays: [1, 2, 3, 4, 5],
+      totalXp: 2000,
+      currentStreak: 3,
+      longestStreak: 3,
+      lastPracticeDate: '2026-12-12',
+    };
+    const now = new Date('2026-12-13T12:00:00Z');
+    const masteryMap: Partial<Record<TopicId, TopicMastery>> = {
+      notazione: {
+        userId: 'u1',
+        topicId: 'notazione',
+        quizMastery: 92,
+        earMastery: 90,
+        questionsAnswered: 20,
+        correctAnswers: 19,
+        avgResponseMs: 2600,
+        bestScore: 1000,
+        currentLevel: 3,
+        easeFactor: 2.7,
+        intervalDays: 10,
+        nextReviewAt: '2026-12-10T12:00:00Z', // overdue, but mastered
+        recentHashes: [],
+      },
+      'scala-cromatica': {
+        userId: 'u1',
+        topicId: 'scala-cromatica',
+        quizMastery: 90,
+        earMastery: 86,
+        questionsAnswered: 20,
+        correctAnswers: 18,
+        avgResponseMs: 2900,
+        bestScore: 960,
+        currentLevel: 3,
+        easeFactor: 2.6,
+        intervalDays: 6,
+        nextReviewAt: '2026-12-11T12:00:00Z', // overdue, but mastered
+        recentHashes: [],
+      },
+      'scale-maggiori': {
+        userId: 'u1',
+        topicId: 'scale-maggiori',
+        quizMastery: 62,
+        earMastery: 45,
+        questionsAnswered: 8,
+        correctAnswers: 5,
+        avgResponseMs: 4200,
+        bestScore: 450,
+        currentLevel: 2,
+        easeFactor: 2.4,
+        intervalDays: 4,
+        nextReviewAt: '2026-12-20T12:00:00Z', // NOT due yet, but unfinished!
+        recentHashes: [],
+      },
+    };
+
+    const recs = buildDailyStudyRecommendations(profile, masteryMap, now);
+    const progression = computeCurriculumProgression(masteryMap, [], 3);
+    const topUnlocked = recs.find((r) => progression.byTopic[r.topicId].unlocked)!;
+    assert.equal(
+      topUnlocked.topicId,
+      'scale-maggiori',
+      `Expected unfinished scale-maggiori ahead of mastered modules, got ${topUnlocked.topicId}`,
+    );
+
+    const review = generateTargetedReviewSequence({ profile, masteryMap, sessions: [], seed: 77, count: 5, nowDate: now });
+    assert.equal(review.targetedWeakCount, 0);
+    assert.ok(
+      review.questions.every((q) => q.topicId !== 'scala-cromatica' && q.topicId !== 'notazione'),
+      'Expected Ripasso Mirato not to pull already-mastered modules when active modules exist',
+    );
+  });
+
+  await runTest('scale-maggiori Quiz & Ear pools exclude Modulo 02 chromatic scale and cover 7-note build, spelling & degree ear training', () => {
+    for (const lvl of levels) {
+      const earSeq = generateDeterministicSequence({
+        topicId: 'scale-maggiori',
+        mode: 'ear',
+        skillLevel: lvl,
+        count: 35,
+        seed: 808,
+      });
+      for (const q of earSeq) {
+        const text = [q.prompt, q.subPrompt, q.explanation, ...q.options].join(' | ');
+        assert.ok(!/modulo 02|solo semitoni|scala cromatica/i.test(text), `Unexpected chromatic scale text in scale-maggiori ear (${q.id}): ${text}`);
+      }
+      assert.ok(earSeq.some((q) => q.id.startsWith('maj_ear_ctx_')), `Expected tonal-context degree ear questions at level ${lvl}`);
+
+      const quizSeq = generateDeterministicSequence({
+        topicId: 'scale-maggiori',
+        mode: 'quiz',
+        skillLevel: lvl,
+        count: 60,
+        seed: 808,
+      });
+      assert.ok(quizSeq.some((q) => q.id.startsWith('maj_build_') && q.keyboardAnswer?.expectedMidis.length === 7), 'Expected 7-note keyboard scale construction');
+      assert.ok(quizSeq.some((q) => q.id.startsWith('maj_spell_')), 'Expected diatonic spelling question');
+      assert.ok(quizSeq.some((q) => q.id.startsWith('maj_rev_sig_')), 'Expected reverse key signature question');
+      assert.ok(quizSeq.some((q) => q.visualHint?.kind === 'staff'), 'Expected staff reading question');
+    }
+  });
+
+  await runTest('All 12 modules x 3 skill levels x 2 modes yield broad unique pools without option collisions', () => {
+    for (const tid of TOPIC_ORDER) {
+      for (const lvl of levels) {
+        for (const mode of ['quiz', 'ear'] as const) {
+          const seq = generateDeterministicSequence({
+            topicId: tid,
+            mode,
+            skillLevel: lvl,
+            count: 80,
+            seed: 2026,
+          });
+          const uniqueHashes = new Set(seq.map((q) => q.signatureHash));
+          assert.ok(
+            uniqueHashes.size >= 8,
+            `Pool too small for ${tid}/${mode}/${lvl}: only ${uniqueHashes.size} unique questions`,
+          );
+          for (const q of seq) {
+            assert.equal(new Set(q.options).size, q.options.length, `Duplicate option in ${tid}/${mode}/${lvl}:${q.id}`);
+            assert.ok(q.correctIndex >= 0 && q.correctIndex < q.options.length, `Invalid correctIndex in ${tid}/${mode}/${lvl}:${q.id}`);
+          }
+        }
+      }
+    }
+  });
+
+  await runTest('Chromatic ear patterns transpose across roots, same-root chord distractors hold, and beginner difficulty gating holds across modules 10-12', () => {
+    // 02 scala-cromatica: transposed motif patterns & decoupled up/down directions
+    const croEarRoots = new Set<number>();
+    const croEarInt = generateDeterministicSequence({ topicId: 'scala-cromatica', mode: 'ear', skillLevel: 'intermediate', count: 40, seed: 303 });
+    for (const q of croEarInt) {
+      if (q.id.startsWith('cro_ear_run_') && q.audioPrompt?.midiNotes?.length) {
+        croEarRoots.add(q.audioPrompt.midiNotes[0]);
+      }
+    }
+    assert.ok(croEarRoots.size >= 3, `Expected chromatic ear patterns transposed across multiple roots, got ${[...croEarRoots].join(',')}`);
+    const croQuizInt = generateDeterministicSequence({ topicId: 'scala-cromatica', mode: 'quiz', skillLevel: 'intermediate', count: 50, seed: 303 });
+    assert.ok(croQuizInt.some((q) => q.prompt.includes('salendo')), 'Expected ascending chromatic step items');
+    assert.ok(croQuizInt.some((q) => q.prompt.includes('scendendo')), 'Expected descending chromatic step items');
+
+    // 04 & 09: 7-note minor keyboard constructions
+    const minQuiz = generateDeterministicSequence({ topicId: 'scala-minore-naturale', mode: 'quiz', skillLevel: 'intermediate', count: 50, seed: 303 });
+    assert.ok(minQuiz.some((q) => q.id.startsWith('min_build_') && q.keyboardAnswer?.expectedMidis.length === 7), 'Expected 7-note natural minor build');
+    const minamQuiz = generateDeterministicSequence({ topicId: 'scale-minori-arm-mel', mode: 'quiz', skillLevel: 'intermediate', count: 50, seed: 303 });
+    assert.ok(minamQuiz.some((q) => q.id.startsWith('minam_arm_build_') && q.keyboardAnswer?.expectedMidis.length === 7), 'Expected 7-note harmonic minor build');
+
+    // 06 triadi & 08 accordi-settima: same-root distractors in build questions
+    const triQuiz = generateDeterministicSequence({ topicId: 'triadi', mode: 'quiz', skillLevel: 'advanced', count: 80, seed: 303 });
+    const triBuilds = triQuiz.filter((q) => q.id.startsWith('tri_build_'));
+    assert.ok(triBuilds.length > 0);
+    for (const q of triBuilds) {
+      const rootLetter = q.options[q.correctIndex][0];
+      assert.ok(
+        q.options.every((o) => o.startsWith(rootLetter)),
+        `Expected all options in ${q.id} to share root ${rootLetter}, got: ${q.options.join(', ')}`,
+      );
+    }
+
+    const sevQuiz = generateDeterministicSequence({ topicId: 'accordi-settima', mode: 'quiz', skillLevel: 'advanced', count: 80, seed: 303 });
+    const sevBuilds = sevQuiz.filter((q) => q.id.startsWith('sev_build_'));
+    assert.ok(sevBuilds.length > 0);
+    for (const q of sevBuilds) {
+      const rootLetter = q.options[q.correctIndex][0];
+      assert.ok(
+        q.options.every((o) => o.startsWith(rootLetter)),
+        `Expected all options in ${q.id} to share root ${rootLetter}, got: ${q.options.join(', ')}`,
+      );
+    }
+
+    // 07 rivolti-triadi: genuine musical options and Stato fondamentale keyboardAnswer
+    for (const mode of ['quiz', 'ear'] as const) {
+      const rivSeq = generateDeterministicSequence({ topicId: 'rivolti-triadi', mode, skillLevel: 'advanced', count: 60, seed: 303 });
+      for (const q of rivSeq) {
+        const joined = q.options.join(' | ');
+        assert.ok(!/senza 3ª|incompleta/i.test(joined), `Unexpected synthetic placeholder option in ${q.id}: ${joined}`);
+      }
+      if (mode === 'quiz') {
+        assert.ok(
+          rivSeq.some((q) => q.id.endsWith('_root') && q.keyboardAnswer?.requireExactBass),
+          'Expected interactive keyboardAnswer with requireExactBass on Stato fondamentale',
+        );
+      }
+    }
+
+    // 10, 11, 12: strict beginner difficulty gating
+    const modMajBeg = generateDeterministicSequence({ topicId: 'modi-maggiori', mode: 'quiz', skillLevel: 'beginner', count: 60, seed: 303 });
+    for (const q of modMajBeg) {
+      assert.ok(!q.options.some((o) => /Frigio|Eolio|Locrio/i.test(o)), `Advanced mode leaked into modi-maggiori beginner (${q.id}): ${q.options.join(', ')}`);
+    }
+
+    const modMinBeg = generateDeterministicSequence({ topicId: 'modi-minori', mode: 'quiz', skillLevel: 'beginner', count: 60, seed: 303 });
+    for (const q of modMinBeg) {
+      assert.ok(!q.options.some((o) => /Dorico b2|Lidio Aumentato|Misolidio b13|Locrio #2/i.test(o)), `Advanced mode leaked into modi-minori beginner (${q.id}): ${q.options.join(', ')}`);
+    }
+
+    const progBeg = generateDeterministicSequence({ topicId: 'progressioni-armoniche', mode: 'quiz', skillLevel: 'beginner', count: 60, seed: 303 });
+    for (const q of progBeg) {
+      assert.ok(!q.options.some((o) => /i–VII–VI–V|I–VIm–IV–V|I–IV–ii–V/.test(o)), `Advanced progression leaked into beginner (${q.id}): ${q.options.join(', ')}`);
     }
   });
 
