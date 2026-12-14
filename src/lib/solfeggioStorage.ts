@@ -2,6 +2,7 @@ import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { computeConsistencyBonus, isQualifyingStreakSession, toLocalIsoDate } from '../shared/learningEngine';
 import { computeSolfeggioSeal } from '../shared/solfeggioEngine';
 import type {
+  MelodicGuideTimbre,
   MelodicVoiceOctaveShift,
   SolfeggioEvaluationResult,
   SolfeggioInputMode,
@@ -25,6 +26,7 @@ export interface SolfeggioStoreState {
   preferredInputMode: SolfeggioInputMode;
   allowOctaveEquivalent: boolean;
   melodicReferenceOctaveShift: MelodicVoiceOctaveShift;
+  melodicGuideTimbre: MelodicGuideTimbre;
 }
 
 const DEFAULT_SOLFEGGIO_STATE: SolfeggioStoreState = {
@@ -37,6 +39,7 @@ const DEFAULT_SOLFEGGIO_STATE: SolfeggioStoreState = {
   preferredInputMode: 'mic',
   allowOctaveEquivalent: true,
   melodicReferenceOctaveShift: 0,
+  melodicGuideTimbre: 'voice',
 };
 
 const SEAL_RANK: Record<MasterySeal, number> = {
@@ -88,6 +91,8 @@ export function loadSolfeggioStore(): SolfeggioStoreState {
           : DEFAULT_SOLFEGGIO_STATE.allowOctaveEquivalent,
       melodicReferenceOctaveShift:
         parsed.melodicReferenceOctaveShift === -12 ? -12 : 0,
+      melodicGuideTimbre:
+        parsed.melodicGuideTimbre === 'piano' ? 'piano' : 'voice',
     };
   } catch {
     return { ...DEFAULT_SOLFEGGIO_STATE };

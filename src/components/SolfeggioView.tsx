@@ -38,6 +38,7 @@ import type {
   CapturedPerformanceEvent,
   CapturedPitchFrame,
   MelodicAnchorInterval,
+  MelodicGuideTimbre,
   MelodicVoiceOctaveShift,
   SolfeggioCourseType,
   SolfeggioEvaluationResult,
@@ -48,6 +49,7 @@ import type { MasterySeal } from '../shared/types';
 import {
   attachMidiNoteListener,
   playMelodicReferenceCue,
+  playSingleMelodicGuideSample,
   SolfeggioMicMonitor,
   startCalibrationClickTrack,
   startSolfeggioExerciseClock,
@@ -115,6 +117,9 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   );
   const [melodicReferenceOctaveShift, setMelodicReferenceOctaveShift] =
     useState<MelodicVoiceOctaveShift>(solfeggioStore.melodicReferenceOctaveShift);
+  const [melodicGuideTimbre, setMelodicGuideTimbre] = useState<MelodicGuideTimbre>(
+    solfeggioStore.melodicGuideTimbre,
+  );
   const [latencyOffsetMs, setLatencyOffsetMs] = useState<number>(solfeggioStore.micLatencyOffsetMs);
   const [audioOutputLatencyMs, setAudioOutputLatencyMs] = useState<number>(
     solfeggioStore.audioOutputLatencyMs,
@@ -574,6 +579,29 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [inputMode, phase, calibrating, recordManualEvent]);
 
+  const firstSoundedEvent = useMemo(
+    () => exercise.events.find((ev) => ev.requiresOnset && ev.expectedMidi !== null) ?? null,
+    [exercise],
+  );
+
+  const handleSelectGuideTimbre = (next: MelodicGuideTimbre) => {
+    if (next === melodicGuideTimbre) return;
+    stopPreview();
+    setMelodicGuideTimbre(next);
+    updatePrefsInStore({ melodicGuideTimbre: next });
+    if (phase === 'idle' || phase === 'results') {
+      const sampleMidi =
+        (firstSoundedEvent?.expectedMidi ?? exercise.firstNoteMidi ?? exercise.tonicMidi ?? 60) +
+        melodicReferenceOctaveShift;
+      void playSingleMelodicGuideSample(
+        sampleMidi,
+        firstSoundedEvent?.noteLabel ?? null,
+        null,
+        next,
+      );
+    }
+  };
+
   // Standalone reference pitch + tonic triad cue for melodic ear centering
   const handlePlayReferenceCue = async () => {
     if (phase === 'intro' || phase === 'count-in' || phase === 'performing') return;
@@ -588,6 +616,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       exercise.firstNoteMidi ?? exercise.tonicMidi,
       null,
       melodicReferenceOctaveShift,
+      melodicGuideTimbre,
+      firstSoundedEvent?.noteLabel ?? null,
     );
     refCueStopRef.current = handle.stop;
     setIsPlayingRefCue(true);
@@ -612,6 +642,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       referenceIntroEnabled: false,
       anchorEveryBars: 0,
       referenceOctaveShift: melodicReferenceOctaveShift,
+      guideTimbre: melodicGuideTimbre,
     });
     if (previewEpochRef.current !== myEpoch) {
       clock.stop();
@@ -720,6 +751,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       referenceIntroEnabled: exercise.courseType === 'melodic' ? referenceIntroEnabled : false,
       anchorEveryBars: exercise.courseType === 'melodic' ? anchorEveryBars : 0,
       referenceOctaveShift: melodicReferenceOctaveShift,
+      guideTimbre: melodicGuideTimbre,
     });
     if (runEpochRef.current !== myEpoch) {
       clock.stop();
@@ -1386,6 +1418,33 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                         ? `Registro rif.: Voce grave (${midiToItalianLabel((exercise.firstNoteMidi ?? 60) - 12)})`
                         : `Registro rif.: Standard (${midiToItalianLabel(exercise.firstNoteMidi ?? 60)})`}
                     </button>
+
+                    <div className="inline-flex rounded-xl border border-[#DCE0F2] bg-white p-0.5">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleSelectGuideTimbre('voice')}
+                        className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                          melodicGuideTimbre === 'voice'
+                            ? 'bg-[#9E4F7E] text-white'
+                            : 'text-[#4A506B] hover:text-[#171A2B]'
+                        }`}
+                      >
+                        Guida: Voce (Do-Re-Mi)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleSelectGuideTimbre('piano')}
+                        className={`min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                          melodicGuideTimbre === 'piano'
+                            ? 'bg-[#5562C8] text-white'
+                            : 'text-[#4A506B] hover:text-[#171A2B]'
+                        }`}
+                      >
+                        Guida: Piano
+                      </button>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1665,8 +1724,47 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               className="min-h-[44px] sm:min-h-[48px] px-3 sm:px-4 py-2 rounded-xl border border-[#DCE0F2] bg-white text-xs sm:text-sm font-semibold text-[#171A2B] flex items-center gap-1.5 sm:gap-2 hover:bg-[#F7F8FC] disabled:opacity-40 whitespace-nowrap"
             >
               <Volume2 className="w-4 h-4 shrink-0" />
-              {isPreviewing ? 'Ferma ascolto' : 'Ascolta esempio'}
+              {isPreviewing
+                ? 'Ferma ascolto'
+                : courseType === 'melodic'
+                  ? melodicGuideTimbre === 'voice'
+                    ? 'Ascolta voce'
+                    : 'Ascolta piano'
+                  : 'Ascolta esempio'}
             </button>
+
+            {courseType === 'melodic' && (
+              <div
+                className="inline-flex rounded-xl border border-[#EADCE5] bg-[#FDF8FB] p-0.5 min-h-[44px] sm:min-h-[48px] items-center"
+                role="group"
+                aria-label="Timbro esempio cantato"
+              >
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleSelectGuideTimbre('voice')}
+                  className={`min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-colors disabled:opacity-40 whitespace-nowrap ${
+                    melodicGuideTimbre === 'voice'
+                      ? 'bg-[#9E4F7E] text-white'
+                      : 'text-[#7B3B61] hover:bg-[#F8EDF4]'
+                  }`}
+                >
+                  Voce
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => handleSelectGuideTimbre('piano')}
+                  className={`min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-lg text-xs font-semibold transition-colors disabled:opacity-40 whitespace-nowrap ${
+                    melodicGuideTimbre === 'piano'
+                      ? 'bg-[#5562C8] text-white'
+                      : 'text-[#555C78] hover:bg-white'
+                  }`}
+                >
+                  Piano
+                </button>
+              </div>
+            )}
 
             <button
               type="button"

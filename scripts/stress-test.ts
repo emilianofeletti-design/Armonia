@@ -47,6 +47,11 @@ import {
   midiToItalianNoteNameOnly,
 } from '../src/shared/solfeggioEngine.ts';
 import { detectPitchYin } from '../src/engine/solfeggioAudioEngine.ts';
+import {
+  renderVocalSolfeggioPcm,
+  resolveSolfeggioSyllable,
+  type SolfeggioSyllable,
+} from '../src/engine/vocalSolfeggioSynth.ts';
 import type {
   CapturedPerformanceEvent,
   CapturedPitchFrame,
@@ -2950,6 +2955,196 @@ async function main() {
       const res = detectPitchYin(buf, sr);
       assert.ok(res !== null, `YIN returned null for ${label}`);
       assert.equal(((res.midi % 12) + 12) % 12, expPc, `Expected pitch class ${expPc} for ${label}, got ${res.noteLabel} (${res.frequencyHz} Hz)`);
+    }
+  });
+
+  await runTest('Anti-spoiler audit: zero prompt, subPrompt, option, or keyboardAnswer leaks across all 12 modules & all 11 Placement Exams', () => {
+    const inspectQuestion = (q: ReturnType<typeof generateDeterministicSequence>[number], ctx: string) => {
+      const correct = q.options[q.correctIndex];
+      const sub = q.subPrompt ?? '';
+      const kbInstr = q.keyboardAnswer?.instruction ?? '';
+
+      // 1. SubPrompt never prints ordered accidentals or scale formulas on rule questions
+      assert.ok(!/F#–C#|Bb–Eb/.test(sub), `[${ctx}] Sharp/flat order leaked in subPrompt of ${q.id}: ${sub}`);
+      if (q.id === 'maj_rule_semitones' || q.id === 'min_rule_semitones') {
+        assert.ok(!/T–T–S|T–S–T/.test(sub), `[${ctx}] Scale formula leaked in subPrompt of ${q.id}: ${sub}`);
+      }
+      if (q.id.startsWith('cro_ear_st_')) {
+        assert.ok(!/ripetizione/i.test(sub), `[${ctx}] Unison leaked in subPrompt of ${q.id}: ${sub}`);
+      }
+      if (q.id.startsWith('not_staff_alt_')) {
+        assert.ok(!/bemolle|diesis/i.test(sub), `[${ctx}] Accidental type leaked in subPrompt of ${q.id}: ${sub}`);
+        assert.ok(!kbInstr.includes(correct), `[${ctx}] Staff note answer leaked in keyboardAnswer of ${q.id}: ${kbInstr}`);
+      }
+      if (q.id.startsWith('not_it_intl_') || q.id.startsWith('not_alt_')) {
+        assert.ok(!kbInstr.includes(`(${correct})`) && !kbInstr.includes(` ${correct} `), `[${ctx}] Answer "${correct}" leaked in keyboardAnswer of ${q.id}: ${kbInstr}`);
+      }
+      if (q.id.startsWith('maj_id_')) {
+        const tonic = correct.split(' ')[0];
+        const listPart = q.prompt.split(': ')[1] ?? '';
+        assert.ok(!listPart.startsWith(`${tonic} `), `[${ctx}] Tonic "${tonic}" appears first in ${q.id}: ${q.prompt}`);
+      }
+      if (q.id === 'int_rule_giusti') {
+        assert.ok(!q.options.some((o) => /giusta/i.test(o)), `[${ctx}] Word "giusta" leaked in options of ${q.id}: ${q.options.join(', ')}`);
+      }
+      if (q.id === 'int_rule_tritone') {
+        assert.ok(!q.options.some((o) => /\([578] semitoni\)/i.test(o)), `[${ctx}] Contradictory semitone counts leaked in ${q.id}: ${q.options.join(', ')}`);
+      }
+      if (q.id.startsWith('riv_ear_')) {
+        assert.ok(!/Maggiore|Minore|Aumentata|Diminuita/i.test(sub), `[${ctx}] Triad quality leaked in subPrompt of ${q.id}: ${sub}`);
+      }
+      if (q.id.startsWith('riv_id_')) {
+        assert.ok(!/[A-G][#b]?[m°+]?\/[A-G]/.test(sub), `[${ctx}] Slash symbol leaked in subPrompt of ${q.id}: ${sub}`);
+        assert.ok(!/La triade [A-G][#b]?[m°+]? /.test(q.prompt), `[${ctx}] Chord symbol leaked in prompt of ${q.id}: ${q.prompt}`);
+      }
+      if (q.id.startsWith('riv_bass_')) {
+        assert.ok(!/[A-G][#b]?[m°+]?\/[A-G]/.test(kbInstr), `[${ctx}] Slash symbol leaked in keyboardAnswer of ${q.id}: ${kbInstr}`);
+        assert.ok(!kbInstr.includes(`mettendo ${correct}`), `[${ctx}] Bass note "${correct}" leaked in keyboardAnswer of ${q.id}: ${kbInstr}`);
+        assert.equal(q.keyboardAnswer?.anchorMidi, undefined, `[${ctx}] anchorMidi highlighted bass answer in ${q.id}`);
+      }
+      if (q.id.startsWith('riv_slash_')) {
+        const slashMatch = q.prompt.match(/\/([A-G][#b]?)/);
+        if (slashMatch) {
+          assert.ok(!correct.includes(`(${slashMatch[1]} al basso)`), `[${ctx}] Literal bass note leaked in ${q.id}: ${correct}`);
+        }
+      }
+      if (q.id === 'sev_rule_diatonic_v') {
+        assert.ok(!q.options.some((o) => /G7|Cmaj7|Dm7|Fmaj7/.test(o)), `[${ctx}] Example chord leaked in ${q.id}: ${q.options.join(', ')}`);
+      }
+      if (q.id.startsWith('modmaj_harm_')) {
+        assert.ok(!q.options.some((o) => /\((?:I|II|III|IV|V|VI|VII)\)/.test(o)), `[${ctx}] Roman numeral leaked in options of ${q.id}: ${q.options.join(', ')}`);
+      }
+      if (q.id.startsWith('modmaj_native_')) {
+        assert.ok(!kbInstr.includes(correct), `[${ctx}] Mode name "${correct}" leaked in keyboardAnswer of ${q.id}: ${kbInstr}`);
+        if (q.id === 'modmaj_native_ionico') {
+          assert.ok(q.prompt.includes('C (Do)'), `[${ctx}] Ionico white-key root must be C (Do), got: ${q.prompt}`);
+          assert.equal(q.keyboardAnswer?.anchorMidi, 60);
+        }
+      }
+      if (q.id.startsWith('modmin_char_')) {
+        assert.ok(!/b13|#5|b2|#2|Alterata|Lidio b7/.test(q.prompt), `[${ctx}] Mode alias leaked in prompt of ${q.id}: ${q.prompt}`);
+      }
+      if (q.id.startsWith('prog_fill_')) {
+        assert.ok(!kbInstr.includes(`(${correct})`), `[${ctx}] Missing chord "${correct}" leaked in keyboardAnswer of ${q.id}: ${kbInstr}`);
+        assert.equal(q.keyboardAnswer?.anchorMidi, undefined, `[${ctx}] anchorMidi highlighted missing chord root in ${q.id}`);
+      }
+      if (q.id === 'prog_func_min_nat_v') {
+        assert.ok(!/iv, v, VI/.test(q.prompt), `[${ctx}] Case-coded Roman numerals leaked in prompt of ${q.id}: ${q.prompt}`);
+      }
+      if (q.id.startsWith('prog_func_')) {
+        assert.equal(q.keyboardAnswer, undefined, `[${ctx}] Verbal theory question ${q.id} should not carry answer-spoiling keyboardAnswer`);
+      }
+      if (q.id.startsWith('prog_ear_')) {
+        assert.ok(!/Maggiore|Minore/i.test(q.prompt), `[${ctx}] Tonality leaked in ear prompt of ${q.id}: ${q.prompt}`);
+      }
+    };
+
+    // Audit every topic x level x mode pool
+    for (const tid of TOPIC_ORDER) {
+      for (const lvl of levels) {
+        for (const mode of ['quiz', 'ear'] as const) {
+          const seq = generateDeterministicSequence({
+            topicId: tid,
+            mode,
+            skillLevel: lvl,
+            count: 90,
+            seed: 4242,
+          });
+          for (const q of seq) {
+            inspectQuestion(q, `${tid}/${mode}/${lvl}`);
+          }
+        }
+      }
+    }
+
+    // Audit every Placement Exam target across 3 seeds
+    for (const target of TOPIC_ORDER.slice(1)) {
+      for (const seed of [101, 202, 303]) {
+        const exam = generatePlacementExamSequence(target, seed);
+        assert.equal(exam.questions.length, 8);
+        for (const q of exam.questions) {
+          inspectQuestion(q, `placement:${target}:seed${seed}`);
+        }
+      }
+    }
+  });
+
+  await runTest('Italian sung vocal solfeggio samples render in-tune across Do-Si in both registers', () => {
+    // 1. Conservatory Italian syllable resolution (altered notes keep diatonic letter syllable)
+    assert.equal(resolveSolfeggioSyllable(60, 'Do4'), 'do');
+    assert.equal(resolveSolfeggioSyllable(62, 'Re4'), 're');
+    assert.equal(resolveSolfeggioSyllable(64, 'Mi4'), 'mi');
+    assert.equal(resolveSolfeggioSyllable(66, 'Fa#4'), 'fa');
+    assert.equal(resolveSolfeggioSyllable(67, 'Sol4'), 'sol');
+    assert.equal(resolveSolfeggioSyllable(68, 'Sol#4'), 'sol');
+    assert.equal(resolveSolfeggioSyllable(69, 'La4'), 'la');
+    assert.equal(resolveSolfeggioSyllable(70, 'Sib4'), 'si');
+    assert.equal(resolveSolfeggioSyllable(63, 'Mib4'), 'mi');
+    assert.equal(resolveSolfeggioSyllable(60), 'do');
+    assert.equal(resolveSolfeggioSyllable(67), 'sol');
+
+    // 2. Render all 7 Italian syllables in treble (C4..B4) and male (C3..B3) octaves
+    const sampleRate = 44100;
+    const scaleCases: { syllable: SolfeggioSyllable; midi: number }[] = [
+      { syllable: 'do', midi: 60 },
+      { syllable: 're', midi: 62 },
+      { syllable: 'mi', midi: 64 },
+      { syllable: 'fa', midi: 65 },
+      { syllable: 'sol', midi: 67 },
+      { syllable: 'la', midi: 69 },
+      { syllable: 'si', midi: 71 },
+      { syllable: 'do', midi: 48 },
+      { syllable: 're', midi: 50 },
+      { syllable: 'mi', midi: 52 },
+      { syllable: 'fa', midi: 53 },
+      { syllable: 'sol', midi: 55 },
+      { syllable: 'la', midi: 57 },
+      { syllable: 'si', midi: 59 },
+    ];
+
+    for (const tc of scaleCases) {
+      const rendered = renderVocalSolfeggioPcm(tc.syllable, tc.midi, 0.55, sampleRate);
+      assert.ok(rendered.samples.length > Math.floor(sampleRate * 0.45));
+      assert.ok(
+        rendered.consonantLeadSec >= 0.015 && rendered.consonantLeadSec <= 0.095,
+        `${tc.syllable}@${tc.midi} consonantLeadSec out of bounds: ${rendered.consonantLeadSec}`,
+      );
+
+      let peak = 0;
+      for (let i = 0; i < rendered.samples.length; i++) {
+        const s = rendered.samples[i];
+        assert.ok(Number.isFinite(s), `Non-finite PCM sample in ${tc.syllable}@${tc.midi}`);
+        const a = Math.abs(s);
+        if (a > peak) peak = a;
+      }
+      assert.ok(
+        peak >= 0.15 && peak <= 0.98,
+        `${tc.syllable}@${tc.midi} unexpected peak amplitude: ${peak.toFixed(3)}`,
+      );
+
+      // Slice steady vowel nucleus after P-center + coarticulation glide
+      const windowSize = tc.midi < 55 ? 4096 : 2048;
+      const startSample = Math.floor((rendered.consonantLeadSec + 0.14) * sampleRate);
+      assert.ok(
+        startSample + windowSize <= rendered.samples.length,
+        `${tc.syllable}@${tc.midi} sample buffer too short for YIN window`,
+      );
+      const frame = rendered.samples.subarray(startSample, startSample + windowSize);
+      const yin = detectPitchYin(frame, sampleRate, 0.008);
+      assert.ok(yin !== null, `YIN returned null for sung ${tc.syllable}@${tc.midi}`);
+      assert.equal(
+        yin.midi,
+        tc.midi,
+        `Sung ${tc.syllable}@${tc.midi} detected wrong MIDI ${yin.midi} (${yin.frequencyHz}Hz, cents=${yin.centsOff})`,
+      );
+      assert.ok(
+        Math.abs(yin.centsOff) <= 22,
+        `Sung ${tc.syllable}@${tc.midi} pitch drift too large: ${yin.centsOff} cents`,
+      );
+      assert.ok(
+        yin.clarity >= 0.72,
+        `Sung ${tc.syllable}@${tc.midi} low harmonic clarity: ${yin.clarity}`,
+      );
     }
   });
 

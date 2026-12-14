@@ -849,7 +849,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     const kbSpec = currentQuestion.keyboardAnswer;
     const kbStartMidi = kbSpec ? Math.min(57, ...kbSpec.expectedMidis) - 2 : 57;
     const kbEndMidi = kbSpec ? Math.max(76, ...kbSpec.expectedMidis) + 2 : 76;
-    const showInteractiveKbLabels = isAnswered || currentQuestion.topicId !== 'notazione';
+    const showInteractiveKbLabels = isAnswered || (currentQuestion.topicId !== 'notazione' && !isPlacementExam);
 
     return (
       <div className="max-w-2xl mx-auto space-y-3.5 sm:space-y-5">
@@ -1030,6 +1030,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
           )}
 
           {!usingKeyboardAnswer &&
+            !isPlacementExam &&
             currentQuestion.visualHint?.kind === 'keyboard' &&
             currentQuestion.visualHint.midiNotes &&
             activeQuestionMode === 'quiz' && (

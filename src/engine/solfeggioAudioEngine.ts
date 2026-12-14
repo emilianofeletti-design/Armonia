@@ -3,10 +3,12 @@ import { midiToItalianLabel } from '../shared/solfeggioEngine';
 import type {
   CapturedPitchFrame,
   MelodicAnchorInterval,
+  MelodicGuideTimbre,
   MelodicVoiceOctaveShift,
   SolfeggioCourseType,
   SolfeggioExercise,
 } from '../shared/solfeggioTypes';
+import { scheduleVocalSolfeggioNote } from './vocalSolfeggioSynth';
 
 export interface YinPitchResult {
   frequencyHz: number;
@@ -695,12 +697,21 @@ function scheduleMelodicReferenceIntro(
   tonicMidi: number,
   firstNoteMidi: number,
   nodesOut: AudioNode[],
+  guideTimbre: MelodicGuideTimbre = 'voice',
+  firstNoteLabel?: string | null,
 ): void {
-  // Tonic major triad arpeggio cadencing onto the sustained first note of the score
-  scheduleGuideTone(ctx, tonicMidi, startSec + 0.0, 0.32, nodesOut, 0.15);
-  scheduleGuideTone(ctx, tonicMidi + 4, startSec + 0.34, 0.32, nodesOut, 0.14);
-  scheduleGuideTone(ctx, tonicMidi + 7, startSec + 0.68, 0.34, nodesOut, 0.14);
-  scheduleGuideTone(ctx, firstNoteMidi, startSec + 1.08, 0.95, nodesOut, 0.2);
+  // Tonic major triad arpeggio on warm guide piano cadencing onto the sustained first note
+  scheduleGuideTone(ctx, tonicMidi, startSec + 0.0, 0.32, nodesOut, 0.14);
+  scheduleGuideTone(ctx, tonicMidi + 4, startSec + 0.34, 0.32, nodesOut, 0.13);
+  scheduleGuideTone(ctx, tonicMidi + 7, startSec + 0.68, 0.34, nodesOut, 0.13);
+  if (guideTimbre === 'voice') {
+    scheduleVocalSolfeggioNote(ctx, firstNoteMidi, startSec + 1.08, 0.96, nodesOut, {
+      noteLabel: firstNoteLabel,
+      gain: 0.64,
+    });
+  } else {
+    scheduleGuideTone(ctx, firstNoteMidi, startSec + 1.08, 0.95, nodesOut, 0.2);
+  }
 }
 
 export async function playMelodicReferenceCue(
@@ -708,18 +719,22 @@ export async function playMelodicReferenceCue(
   firstNoteMidi: number,
   existingCtx?: AudioContext | null,
   octaveShift: MelodicVoiceOctaveShift = 0,
+  guideTimbre: MelodicGuideTimbre = 'voice',
+  firstNoteLabel?: string | null,
 ): Promise<{ durationMs: number; stop: () => void }> {
   const ctx = await getWarmSolfeggioAudioContext(existingCtx);
   const createdNodes: AudioNode[] = [];
   scheduleMelodicReferenceIntro(
     ctx,
-    ctx.currentTime + 0.06,
+    ctx.currentTime + 0.08,
     tonicMidi + octaveShift,
     firstNoteMidi + octaveShift,
     createdNodes,
+    guideTimbre,
+    firstNoteLabel,
   );
   return {
-    durationMs: 2200,
+    durationMs: 2250,
     stop: () => {
       for (const n of createdNodes) {
         try {
@@ -735,6 +750,25 @@ export async function playMelodicReferenceCue(
   };
 }
 
+export async function playSingleMelodicGuideSample(
+  midi: number,
+  noteLabel?: string | null,
+  existingCtx?: AudioContext | null,
+  guideTimbre: MelodicGuideTimbre = 'voice',
+): Promise<void> {
+  const ctx = await getWarmSolfeggioAudioContext(existingCtx);
+  const nodes: AudioNode[] = [];
+  const whenSec = ctx.currentTime + 0.06;
+  if (guideTimbre === 'voice') {
+    scheduleVocalSolfeggioNote(ctx, midi, whenSec, 0.62, nodes, {
+      noteLabel,
+      gain: 0.62,
+    });
+  } else {
+    scheduleGuideTone(ctx, midi, whenSec, 0.56, nodes, 0.18);
+  }
+}
+
 /**
  * Warms up AudioContext cleanly before scheduling optional melodic reference intro,
  * pre-count clicks, measure clicks, bar pitch anchors, and optional full guide notes.
@@ -748,11 +782,13 @@ export async function startSolfeggioExerciseClock(
     referenceIntroEnabled?: boolean;
     anchorEveryBars?: MelodicAnchorInterval;
     referenceOctaveShift?: MelodicVoiceOctaveShift;
+    guideTimbre?: MelodicGuideTimbre;
   },
 ): Promise<ScheduledExerciseClock> {
   const ctx = await getWarmSolfeggioAudioContext(options.ctx);
   const reportedOutputLatencyMs = getReportedOutputLatencyMs(ctx);
   const octaveShift = exercise.courseType === 'melodic' ? (options.referenceOctaveShift ?? 0) : 0;
+  const guideTimbre: MelodicGuideTimbre = options.guideTimbre ?? 'voice';
 
   const shouldPlayIntro =
     exercise.courseType === 'melodic' &&
@@ -768,6 +804,9 @@ export async function startSolfeggioExerciseClock(
   const exerciseEndCtxSec = exerciseStartCtxSec + exercise.totalDurationMs / 1000;
 
   const createdNodes: AudioNode[] = [];
+  const firstSoundedEvent = exercise.events.find(
+    (ev) => ev.requiresOnset && ev.expectedMidi !== null,
+  );
 
   // 0. Tonal reference arpeggio + starting note before the pre-count clicks
   if (shouldPlayIntro && exercise.tonicMidi !== null) {
@@ -777,6 +816,8 @@ export async function startSolfeggioExerciseClock(
       exercise.tonicMidi + octaveShift,
       (exercise.firstNoteMidi ?? exercise.tonicMidi) + octaveShift,
       createdNodes,
+      guideTimbre,
+      firstSoundedEvent?.noteLabel ?? null,
     );
   }
 
@@ -805,12 +846,30 @@ export async function startSolfeggioExerciseClock(
 
   // 3. Full guide track OR progressive bar-anchor tones (first sounded note every 1 / 2 / 4 bars)
   if (options.guideEnabled) {
-    for (const ev of exercise.events) {
+    for (let i = 0; i < exercise.events.length; i++) {
+      const ev = exercise.events[i];
       if (ev.isRest || ev.isTiedContinuation || ev.expectedMidi === null) continue;
+      // Combine any immediately tied continuation events so sung/played notes sustain seamlessly
+      let combinedMs = ev.durationMs;
+      for (let j = i + 1; j < exercise.events.length; j++) {
+        const nextEv = exercise.events[j];
+        if (nextEv.isTiedContinuation) {
+          combinedMs += nextEv.durationMs;
+        } else {
+          break;
+        }
+      }
       const whenSec = exerciseStartCtxSec + ev.expectedMs / 1000;
-      const durSec = Math.max(0.14, (ev.durationMs / 1000) * 0.85);
+      const durSec = Math.max(0.16, (combinedMs / 1000) * 0.88);
       if (exercise.courseType === 'melodic') {
-        scheduleGuideTone(ctx, ev.expectedMidi + octaveShift, whenSec, durSec, createdNodes, 0.15);
+        if (guideTimbre === 'voice') {
+          scheduleVocalSolfeggioNote(ctx, ev.expectedMidi + octaveShift, whenSec, durSec, createdNodes, {
+            noteLabel: ev.noteLabel,
+            gain: 0.62,
+          });
+        } else {
+          scheduleGuideTone(ctx, ev.expectedMidi + octaveShift, whenSec, durSec, createdNodes, 0.15);
+        }
       } else {
         scheduleMetronomeClick(ctx, whenSec, ev.beatInBar === 1, 0.14, createdNodes);
       }
@@ -827,8 +886,23 @@ export async function startSolfeggioExerciseClock(
       );
       if (!firstInBar || firstInBar.expectedMidi === null) continue;
       const whenSec = exerciseStartCtxSec + firstInBar.expectedMs / 1000;
-      const durSec = Math.min(0.32, Math.max(0.18, (firstInBar.durationMs / 1000) * 0.52));
-      scheduleGuideTone(ctx, firstInBar.expectedMidi + octaveShift, whenSec, durSec, createdNodes, 0.1);
+      if (guideTimbre === 'voice') {
+        const durSec = Math.min(0.42, Math.max(0.24, (firstInBar.durationMs / 1000) * 0.64));
+        scheduleVocalSolfeggioNote(
+          ctx,
+          firstInBar.expectedMidi + octaveShift,
+          whenSec,
+          durSec,
+          createdNodes,
+          {
+            noteLabel: firstInBar.noteLabel,
+            gain: 0.4,
+          },
+        );
+      } else {
+        const durSec = Math.min(0.32, Math.max(0.18, (firstInBar.durationMs / 1000) * 0.52));
+        scheduleGuideTone(ctx, firstInBar.expectedMidi + octaveShift, whenSec, durSec, createdNodes, 0.1);
+      }
     }
   }
 

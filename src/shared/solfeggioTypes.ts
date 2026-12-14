@@ -18,6 +18,8 @@ export type MelodicAnchorInterval = 0 | 1 | 2 | 4;
 
 export type MelodicVoiceOctaveShift = 0 | -12;
 
+export type MelodicGuideTimbre = 'voice' | 'piano';
+
 export interface TimeSignatureSpec {
   numerator: number;
   denominator: 4 | 8;

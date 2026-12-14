@@ -139,7 +139,7 @@ function generateNotazionePool(
         keyboardAnswer: {
           expectedMidis: [n.midi4],
           matchByPitchClass: true,
-          instruction: `Tocca la nota ${n.it} (${n.intl}) sulla tastiera.`,
+          instruction: `Tocca la nota ${n.it} sulla tastiera.`,
         },
         parMs: 3600,
       });
@@ -310,7 +310,7 @@ function generateNotazionePool(
           keyboardAnswer: {
             expectedMidis: [midi4],
             matchByPitchClass: true,
-            instruction: `Tocca il tasto ${answerLabel} (${promptLabel}) sulla tastiera.`,
+            instruction: `Tocca il tasto ${promptLabel} sulla tastiera.`,
           },
           parMs: 4200,
         });
@@ -331,7 +331,7 @@ function generateNotazionePool(
           skillLevel: level,
           conceptTag: `pentagramma_alt_${n.pitchClass}`,
           prompt: 'Identifica la nota alterata sul pentagramma in chiave di violino.',
-          subPrompt: `Lettura con ${staffUseFlat ? 'bemolle (b)' : 'diesis (#)'} nella quarta ottava`,
+          subPrompt: 'Lettura di note alterate nella quarta ottava',
           options: staffPick.options,
           correctIndex: staffPick.correctIndex,
           explanation: `Sul pentagramma è scritta la nota alterata ${staffAnswer} (quarta ottava).`,
@@ -341,7 +341,7 @@ function generateNotazionePool(
           keyboardAnswer: {
             expectedMidis: [midi4],
             matchByPitchClass: true,
-            instruction: `Suona sulla tastiera la nota ${staffAnswer} indicata sul pentagramma.`,
+            instruction: 'Suona sulla tastiera la nota alterata indicata sul pentagramma.',
           },
           parMs: 5400,
         });
@@ -812,7 +812,7 @@ function generateCromaticaPool(
           skillLevel: level,
           conceptTag: `ear_${sc.step}st`,
           prompt: 'Ascolta le due note: quanto distano in semitoni?',
-          subPrompt: `Ear Training · Distanza cromatica (${sc.step === 0 ? 'ripetizione' : dirUp ? 'ascendente' : 'discendente'})`,
+          subPrompt: 'Ear Training · Distanza cromatica',
           options: pick.options,
           correctIndex: pick.correctIndex,
           explanation: `Tra ${midiToNoteName(root)} e ${midiToNoteName(second)} la distanza è: ${sc.label}.`,
@@ -991,7 +991,7 @@ function generateScaleMaggioriPool(
         skillLevel: level,
         conceptTag: `armatura_${sc.root}`,
         prompt: `Quali alterazioni caratterizzano l’armatura di ${sc.root} Maggiore (${sc.italianRoot})?`,
-        subPrompt: 'Armatura di chiave · Formula T–T–S–T–T–T–S',
+        subPrompt: 'Armatura di chiave',
         options: sigPick.options,
         correctIndex: sigPick.correctIndex,
         explanation: `La scala di ${sc.root} Maggiore è [${sc.notes.join(' · ')}] e ha: ${sc.accidentals}.`,
@@ -1028,7 +1028,8 @@ function generateScaleMaggioriPool(
         parMs: 5400,
       });
 
-      // 3. Identify major scale from its 7 notes
+      // 3. Identify major scale from its 7 notes (rotated off tonic so the first note does not reveal the key)
+      const rotatedScaleNotes = [...sc.notes.slice(3), ...sc.notes.slice(0, 3)];
       const notes2KeyPick = pickDistractors(
         MAJOR_SCALES.map((s) => `${s.root} Maggiore (${s.italianRoot})`),
         `${sc.root} Maggiore (${sc.italianRoot})`,
@@ -1042,11 +1043,11 @@ function generateScaleMaggioriPool(
         mode: 'quiz',
         skillLevel: level,
         conceptTag: `identifica_scala_${sc.root}`,
-        prompt: `Quale scala maggiore è formata esattamente da queste note: ${sc.notes.join(' · ')}?`,
-        subPrompt: 'Riconoscimento della tonalità dalle note',
+        prompt: `Quale scala maggiore utilizza esattamente questo insieme di note (non in ordine di tonica): ${rotatedScaleNotes.join(' · ')}?`,
+        subPrompt: 'Riconoscimento della tonalità dalle alterazioni',
         options: notes2KeyPick.options,
         correctIndex: notes2KeyPick.correctIndex,
-        explanation: `Le note ${sc.notes.join(' – ')} costituiscono la scala di ${sc.root} Maggiore.`,
+        explanation: `Riordinando le note a partire dalla tonica si ottiene ${sc.root} Maggiore: ${sc.notes.join(' – ')}.`,
         audioPrompt: {
           kind: 'scale',
           midiNotes: fullOctaveMidis,
@@ -1054,7 +1055,7 @@ function generateScaleMaggioriPool(
           tempoBpm: 132,
         },
         revealKeyboardMidi: sevenNoteMidis,
-        parMs: 4800,
+        parMs: 5200,
       });
 
       // 4. Specific degree lookup & interactive single-note keyboard answer
@@ -1125,7 +1126,7 @@ function generateScaleMaggioriPool(
         skillLevel: level,
         conceptTag: `costruzione_scala_${sc.root}`,
         prompt: `Costruisci sulla tastiera le 7 note della scala di ${sc.root} Maggiore (${sc.italianRoot}).`,
-        subPrompt: 'Costruzione completa · T–T–S–T–T–T–S',
+        subPrompt: 'Costruzione completa della scala sulla tastiera',
         options: buildSpelling.options,
         correctIndex: buildSpelling.correctIndex,
         explanation: `Seguendo T–T–S–T–T–T–S da ${sc.root} si ottengono: ${sc.notes.join(' · ')}.`,
@@ -1207,7 +1208,7 @@ function generateScaleMaggioriPool(
         skillLevel: level,
         conceptTag: `tetracordo_${sc.root}`,
         prompt: `Quali note formano il 2° tetracordo (gradi 5°–6°–7°–8°) di ${sc.root} Maggiore?`,
-        subPrompt: 'Struttura a due tetracordi (T–T–S)',
+        subPrompt: 'Struttura a due tetracordi',
         options: tetrPick.options,
         correctIndex: tetrPick.correctIndex,
         explanation: `Il 2° tetracordo sale dal 5° grado all’ottava con formula T–T–S: ${secondTetr}.`,
@@ -1241,7 +1242,7 @@ function generateScaleMaggioriPool(
       skillLevel: level,
       conceptTag: 'struttura_tts',
       prompt: 'Tra quali gradi cadono sempre i due semitoni naturali di ogni scala maggiore?',
-      subPrompt: 'Analisi della formula T–T–S–T–T–T–S',
+      subPrompt: 'Struttura della scala maggiore',
       options: semiRuleOpts,
       correctIndex: semiRuleOpts.indexOf(semiRuleCorrect),
       explanation:
@@ -1262,7 +1263,7 @@ function generateScaleMaggioriPool(
         skillLevel: level,
         conceptTag: 'ordine_diesis',
         prompt: `Qual è il ${idx + 1}° diesis nell’ordine progressivo delle armature di chiave?`,
-        subPrompt: 'Ordine dei diesis (F#–C#–G#–D#–A#–E#–B#)',
+        subPrompt: 'Ordine progressivo delle alterazioni in chiave',
         options: sharpPick.options,
         correctIndex: sharpPick.correctIndex,
         explanation: `La sequenza fissa dei diesis è F# – C# – G# – D# – A# – E# – B#: al posto n° ${idx + 1} c’è ${sharp}.`,
@@ -1279,7 +1280,7 @@ function generateScaleMaggioriPool(
         skillLevel: level,
         conceptTag: 'ordine_bemolli',
         prompt: `Qual è il ${idx + 1}° bemolle nell’ordine progressivo delle armature di chiave?`,
-        subPrompt: 'Ordine dei bemolli (Bb–Eb–Ab–Db–Gb–Cb–Fb)',
+        subPrompt: 'Ordine progressivo delle alterazioni in chiave',
         options: flatPick.options,
         correctIndex: flatPick.correctIndex,
         explanation: `La sequenza fissa dei bemolli è Bb – Eb – Ab – Db – Gb – Cb – Fb: al posto n° ${idx + 1} c’è ${flat}.`,
@@ -1547,7 +1548,7 @@ function generateScalaMinorePool(
         skillLevel: level,
         conceptTag: `relativa_${sc.root}`,
         prompt: `Qual è la tonalità relativa maggiore di ${sc.root} (${sc.italianRoot})?`,
-        subPrompt: 'Relazione +3 semitoni · Stessa armatura',
+        subPrompt: 'Tonalità relative · Stessa armatura',
         options: relPick.options,
         correctIndex: relPick.correctIndex,
         explanation: `Salendo di 3 semitoni da ${sc.root} si trova ${sc.relativeMajor} Maggiore (${sc.accidentals}).`,
@@ -1576,7 +1577,7 @@ function generateScalaMinorePool(
         skillLevel: level,
         conceptTag: `relativa_inversa_${sc.root}`,
         prompt: `Qual è la tonalità relativa minore naturale di ${sc.relativeMajor} Maggiore?`,
-        subPrompt: 'Relazione −3 semitoni · Dalla maggiore alla minore',
+        subPrompt: 'Tonalità relative · Dalla maggiore alla minore',
         options: revRelPick.options,
         correctIndex: revRelPick.correctIndex,
         explanation: `Scendendo di 3 semitoni da ${sc.relativeMajor} si trova ${sc.root} (${sc.italianRoot}), con armatura: ${sc.accidentals}.`,
@@ -1605,7 +1606,7 @@ function generateScalaMinorePool(
           skillLevel: level,
           conceptTag: `grado_min_${degIdx + 1}`,
           prompt: `Qual è il ${degName} della scala di ${sc.italianRoot} naturale?`,
-          subPrompt: 'Formula T–S–T–T–S–T–T',
+          subPrompt: 'Gradi della scala minore naturale',
           options: pick.options,
           correctIndex: pick.correctIndex,
           explanation: `La scala di ${sc.italianRoot} naturale è [${sc.notes.join(' · ')}]: il ${degIdx + 1}° grado è ${correct}.`,
@@ -1636,7 +1637,7 @@ function generateScalaMinorePool(
         skillLevel: level,
         conceptTag: `costruzione_min_${sc.root}`,
         prompt: `Costruisci sulla tastiera le 7 note della scala di ${sc.italianRoot} naturale (${sc.root}).`,
-        subPrompt: 'Costruzione completa · T–S–T–T–S–T–T',
+        subPrompt: 'Costruzione completa della scala sulla tastiera',
         options: buildSpelling.options,
         correctIndex: buildSpelling.correctIndex,
         explanation: `Seguendo T–S–T–T–S–T–T da ${sc.root.replace('m', '')} si ottengono: ${sc.notes.join(' · ')}.`,
@@ -1735,7 +1736,7 @@ function generateScalaMinorePool(
         hash: 'minore:quiz:rule:semitones',
         tag: 'struttura_min_tsttstt',
         prompt: 'Tra quali gradi cadono sempre i due semitoni di ogni scala minore naturale?',
-        subPrompt: 'Analisi della formula T–S–T–T–S–T–T',
+        subPrompt: 'Struttura della scala minore naturale',
         correct: 'Tra 2°–3° grado e tra 5°–6° grado',
         choices: [
           'Tra 2°–3° grado e tra 5°–6° grado',
@@ -2110,15 +2111,15 @@ function generateIntervalliPool(
         id: 'int_rule_giusti',
         hash: 'intervalli:quiz:rule:giusti',
         tag: 'famiglia_giusti',
-        prompt: 'Quale famiglia comprende esclusivamente intervalli definiti "Giusti" (consonanze perfette)?',
-        correct: '4ª giusta, 5ª giusta e 8ª giusta',
+        prompt: 'Oltre all’unisono, quali gradi intervallari appartengono alla famiglia degli intervalli "Giusti" (consonanze perfette)?',
+        correct: '4ª, 5ª e 8ª',
         choices: [
-          '4ª giusta, 5ª giusta e 8ª giusta',
-          '2ª maggiore, 3ª maggiore e 6ª maggiore',
-          '3ª minore, 6ª minore e 7ª minore',
-          '2ª minore, 4ª aumentata e 7ª maggiore',
+          '4ª, 5ª e 8ª',
+          '2ª, 3ª e 6ª',
+          '3ª, 6ª e 7ª',
+          '2ª, 4ª e 7ª',
         ],
-        exp: 'Nell’armonia classica gli intervalli di 4ª, 5ª e 8ª appartengono alla categoria dei Giusti.',
+        exp: 'Nell’armonia classica gli intervalli di 4ª, 5ª e 8ª (oltre all’unisono) appartengono alla categoria dei Giusti.',
         midis: [60, 67],
       },
       {
@@ -2142,13 +2143,13 @@ function generateIntervalliPool(
               id: 'int_rule_tritone',
               hash: 'intervalli:quiz:rule:tritone',
               tag: 'tritono_simmetria',
-              prompt: 'Quale intervallo di 6 semitoni divide esattamente a metà l’ottava generando la massima tensione?',
+              prompt: 'Quale intervallo divide esattamente a metà l’ottava (in due parti simmetriche uguali) generando la massima tensione armonica?',
               correct: 'Tritono (4ª aumentata / 5ª diminuita)',
               choices: [
                 'Tritono (4ª aumentata / 5ª diminuita)',
-                '5ª giusta (7 semitoni)',
-                '4ª giusta (5 semitoni)',
-                '6ª minore (8 semitoni)',
+                '5ª giusta',
+                '4ª giusta',
+                '6ª minore',
               ],
               exp: 'Il tritono misura 6 semitoni (3 toni interi), esattamente metà dei 12 semitoni dell’ottava.',
               midis: [60, 66],
@@ -2491,8 +2492,8 @@ function generateRivoltiPool(
           mode: 'quiz',
           skillLevel: level,
           conceptTag: `rivolto_${inv.shortCode}_${tr.quality}`,
-          prompt: `La triade ${tr.symbol} suona dal basso verso l’alto come ${orderedNotes.join(' · ')}: quale qualità e posizione rappresenta?`,
-          subPrompt: `Sigla slash: ${slashSymbol}`,
+          prompt: `Le note suonate dal basso verso l’alto sono ${orderedNotes.join(' · ')} (fondamentale ${tr.root}): quale qualità e posizione rappresentano?`,
+          subPrompt: 'Riconoscimento qualità e rivolto dalle note',
           options: invPick.options,
           correctIndex: invPick.correctIndex,
           explanation: `Con ${orderedNotes[0]} al basso (${inv.bassRole}), ${tr.symbol} è una ${qualInvLabel} (${slashSymbol}).`,
@@ -2502,46 +2503,84 @@ function generateRivoltiPool(
           parMs: 5600,
         });
 
-        // 2. Which note is in the bass for a given position (including root position keyboard build!)
+        // 2. Bass note / voicing construction for a given position (no bass-note or anchorMidi spoiler!)
         const bassNote = orderedNotes[0];
-        const bassPick = pickDistractors(
-          [...tr.notes, CHROMATIC_NOTES[(tr.rootMidi + 2) % 12].sharpName],
-          bassNote,
-          3,
-          rng,
-        );
-        pool.push({
-          id: `riv_bass_${tr.symbol}_${inv.shortCode}`,
-          signatureHash: `rivolti:quiz:bass:${tr.symbol}:${inv.shortCode}`,
-          topicId: 'rivolti-triadi',
-          mode: 'quiz',
-          skillLevel: level,
-          conceptTag: `basso_${inv.shortCode}_${tr.root}`,
-          prompt: `Quale nota si trova al basso nella triade ${tr.symbol} in ${inv.label}?`,
-          subPrompt: 'Costruzione rivolti e notazione slash',
-          options: bassPick.options,
-          correctIndex: bassPick.correctIndex,
-          explanation: `In ${inv.label}, al basso va la ${inv.bassRole}: per ${tr.symbol} (${tr.notes.join('–')}) è ${bassNote} (${slashSymbol}).`,
-          audioPrompt: { kind: 'chord', midiNotes: voicedMidis, playbackStyle: 'arpeggio' },
-          revealKeyboardMidi: voicedMidis,
-          keyboardAnswer: {
-            expectedMidis: voicedMidis,
-            matchByPitchClass: true,
-            requireExactBass: true,
-            anchorMidi: voicedMidis[0],
-            instruction: `Costruisci ${slashSymbol} (${inv.label}) mettendo ${bassNote} come nota più grave.`,
-          },
-          parMs: 5800,
-        });
+        if (inv.invIdx === 0) {
+          const rootOrder = `${tr.notes[0]} · ${tr.notes[1]} · ${tr.notes[2]}`;
+          const inv1Order = `${tr.notes[1]} · ${tr.notes[2]} · ${tr.notes[0]}`;
+          const inv2Order = `${tr.notes[2]} · ${tr.notes[0]} · ${tr.notes[1]}`;
+          const altMidNote = midiToNoteName(
+            tr.rootMidi + (def.semitones[1] === 4 ? 3 : 4),
+            preferFlats || def.semitones[1] === 4,
+          ).replace(/\d/, '');
+          const wrongQualOrder = `${tr.notes[0]} · ${altMidNote} · ${tr.notes[2]}`;
+          const voicingPick = pickDistractors(
+            [inv1Order, inv2Order, wrongQualOrder],
+            rootOrder,
+            3,
+            rng,
+          );
+          pool.push({
+            id: `riv_bass_${tr.symbol}_${inv.shortCode}`,
+            signatureHash: `rivolti:quiz:bass:${tr.symbol}:${inv.shortCode}`,
+            topicId: 'rivolti-triadi',
+            mode: 'quiz',
+            skillLevel: level,
+            conceptTag: `basso_${inv.shortCode}_${tr.root}`,
+            prompt: `Qual è la disposizione corretta delle note (dal basso verso l’alto) per la triade ${tr.symbol} in Stato fondamentale?`,
+            subPrompt: 'Disposizione delle voci nei rivolti',
+            options: voicingPick.options,
+            correctIndex: voicingPick.correctIndex,
+            explanation: `In Stato fondamentale le note salgono in ordine 1ª–3ª–5ª: ${rootOrder}.`,
+            audioPrompt: { kind: 'chord', midiNotes: voicedMidis, playbackStyle: 'arpeggio' },
+            revealKeyboardMidi: voicedMidis,
+            keyboardAnswer: {
+              expectedMidis: voicedMidis,
+              matchByPitchClass: true,
+              requireExactBass: true,
+              instruction: `Costruisci ${tr.symbol} in Stato fondamentale posizionando le note dal basso verso l’alto.`,
+            },
+            parMs: 5800,
+          });
+        } else {
+          const bassPick = pickDistractors(
+            [...tr.notes, CHROMATIC_NOTES[(tr.rootMidi + 2) % 12].sharpName],
+            bassNote,
+            3,
+            rng,
+          );
+          pool.push({
+            id: `riv_bass_${tr.symbol}_${inv.shortCode}`,
+            signatureHash: `rivolti:quiz:bass:${tr.symbol}:${inv.shortCode}`,
+            topicId: 'rivolti-triadi',
+            mode: 'quiz',
+            skillLevel: level,
+            conceptTag: `basso_${inv.shortCode}_${tr.root}`,
+            prompt: `Quale nota si trova al basso nella triade ${tr.symbol} in ${inv.label}?`,
+            subPrompt: 'Costruzione rivolti e notazione slash',
+            options: bassPick.options,
+            correctIndex: bassPick.correctIndex,
+            explanation: `In ${inv.label}, al basso va la ${inv.bassRole}: per ${tr.symbol} (${tr.notes.join('–')}) è ${bassNote} (${slashSymbol}).`,
+            audioPrompt: { kind: 'chord', midiNotes: voicedMidis, playbackStyle: 'arpeggio' },
+            revealKeyboardMidi: voicedMidis,
+            keyboardAnswer: {
+              expectedMidis: voicedMidis,
+              matchByPitchClass: true,
+              requireExactBass: true,
+              instruction: `Costruisci ${tr.symbol} in ${inv.label} mettendo al basso la nota corretta.`,
+            },
+            parMs: 5800,
+          });
+        }
 
-        // 3. Slash-chord decoding & staff reading for 1st/2nd inversions
+        // 3. Slash-chord decoding & staff reading for 1st/2nd inversions (no literal bassNote match in options)
         if (inv.invIdx > 0) {
-          const correctSlashMeaning = `${def.italianName} di ${tr.root} in ${inv.label} (${bassNote} al basso)`;
+          const correctSlashMeaning = `${def.italianName} di ${tr.root} in ${inv.label} (${inv.bassRole} al basso)`;
           const wrongSlashMeanings = [
             ...inversionSpecs
               .filter((x) => x.invIdx !== inv.invIdx)
-              .map((x) => `${def.italianName} di ${tr.root} in ${x.label} (${tr.notes[x.invIdx]} al basso)`),
-            `Triade con fondamentale ${bassNote} e ${tr.root} al canto`,
+              .map((x) => `${def.italianName} di ${tr.root} in ${x.label} (${x.bassRole} al basso)`),
+            `Triade con fondamentale ${bassNote} in stato fondamentale`,
           ];
           const slashPick = pickDistractors(wrongSlashMeanings, correctSlashMeaning, 3, rng);
           pool.push({
@@ -2563,7 +2602,7 @@ function generateRivoltiPool(
           });
         }
       } else {
-        // EAR TRAINING: Distinguish genuine Triad Quality + Inversion combinations (zero fake chords)
+        // EAR TRAINING: Distinguish genuine Triad Quality + Inversion combinations (zero fake chords, zero quality leak)
         const earPick = pickPrioritizedDistractors(
           sameQualOtherInvs,
           allQualInvLabels,
@@ -2580,7 +2619,7 @@ function generateRivoltiPool(
           skillLevel: level,
           conceptTag: `ear_rivolto_${inv.shortCode}_${tr.root}`,
           prompt: 'Ascolta la nota più grave e il colore dell’accordo: riconosci qualità e rivolto della triade.',
-          subPrompt: `Ear Training · ${def.italianName} (${style === 'arpeggio' ? 'Arpeggio' : 'Armonico'})`,
+          subPrompt: `Ear Training · Qualità e rivolto (${style === 'arpeggio' ? 'Arpeggio' : 'Armonico'})`,
           options: earPick.options,
           correctIndex: earPick.correctIndex,
           explanation: `Era ${slashSymbol} (${orderedNotes.join('–')}): ${qualInvLabel} con ${inv.bassRole} al basso.`,
@@ -2613,7 +2652,7 @@ function generateRivoltiPool(
         id: 'riv_geom_inv1',
         hash: 'rivolti:quiz:geom:inv1',
         tag: 'geometria_rivolti',
-        prompt: 'Nel 1° rivolto (es. E–G–C), dove si trova l’intervallo caratteristico di 4ª giusta tra note adiacenti?',
+        prompt: 'Nel 1° rivolto di una triade in posizione stretta, dove si trova l’intervallo caratteristico di 4ª giusta tra note adiacenti?',
         correct: 'In alto (tra la 5ª dell’accordo e la fondamentale raddoppiata sopra)',
         choices: [
           'In alto (tra la 5ª dell’accordo e la fondamentale raddoppiata sopra)',
@@ -2627,7 +2666,7 @@ function generateRivoltiPool(
         id: 'riv_geom_inv2',
         hash: 'rivolti:quiz:geom:inv2',
         tag: 'geometria_rivolti',
-        prompt: 'Nel 2° rivolto (6/4, es. G–C–E), dove si trova l’intervallo di 4ª giusta tra note adiacenti?',
+        prompt: 'Nel 2° rivolto di una triade in posizione stretta, dove si trova l’intervallo di 4ª giusta tra note adiacenti?',
         correct: 'In basso (tra la 5ª al basso e la fondamentale sopra di essa)',
         choices: [
           'In basso (tra la 5ª al basso e la fondamentale sopra di essa)',
@@ -2777,7 +2816,7 @@ function generateSettimePool(
         skillLevel: level,
         conceptTag: `circolo_v7_${entry.major}`,
         prompt: `Nel Circolo delle Quinte, su quale tonica risolve naturalmente la dominante ${entry.major}7 (cadenza V7 → I)?`,
-        subPrompt: 'Circolo delle Quinte · Moto di quinta discendente',
+        subPrompt: 'Circolo delle Quinte · Risoluzione armonica',
         options: domPick.options,
         correctIndex: domPick.correctIndex,
         explanation: `${entry.major}7 è il V7 di ${entry.dominantOf} Maggiore (una quinta giusta sotto ${entry.major}).`,
@@ -2822,15 +2861,15 @@ function generateSettimePool(
         id: 'sev_rule_diatonic_v',
         hash: 'settime:quiz:rule:diatonic_v',
         tag: 'settima_gradi_maj',
-        prompt: 'Armonizzando la Scala Maggiore a 4 voci, sul quale grado nasce l’unico accordo naturale di Settima di Dominante (7)?',
-        correct: 'Sul V grado (es. G7 in Do Maggiore)',
+        prompt: 'Armonizzando la Scala Maggiore a 4 voci, su quale grado nasce l’unico accordo naturale di Settima di Dominante?',
+        correct: 'Sul V grado',
         choices: [
-          'Sul V grado (es. G7 in Do Maggiore)',
-          'Sul I grado (es. Cmaj7)',
-          'Sul II grado (es. Dm7)',
-          'Sul IV grado (es. Fmaj7)',
+          'Sul V grado',
+          'Sul I grado',
+          'Sul II grado',
+          'Sul IV grado',
         ],
-        exp: 'Sui gradi I e IV nasce Maj7, su II–III–VI nasce m7, sul VII m7b5 e solo sul V grado nasce la Settima di Dominante (7).',
+        exp: 'Sui gradi I e IV nasce Maj7, su II–III–VI nasce m7, sul VII m7b5 e solo sul V grado nasce la Settima di Dominante (7, es. G7 in Do Maggiore).',
         midis: [67, 71, 74, 77],
       },
       ...(maxDiff >= 2
@@ -3045,8 +3084,8 @@ function generateScaleMinoriArmMelPool(
         mode: 'quiz',
         skillLevel: level,
         conceptTag: `costruzione_armonica_${k.root}`,
-        prompt: `Costruisci sulla tastiera le 7 note di ${k.root} Armonica (con b6 e 7ª maggiore).`,
-        subPrompt: 'Minore Armonica · 1–2–b3–4–5–b6–7',
+        prompt: `Costruisci sulla tastiera le 7 note della scala di ${k.root} Armonica.`,
+        subPrompt: 'Costruzione scala Minore Armonica',
         options: armBuildSpelling.options,
         correctIndex: armBuildSpelling.correctIndex,
         explanation: `${k.root} Armonica combina b6 (${k.armNotes[5]}) e sensibile 7M (${k.arm7}): [${k.armNotes.join(' · ')}].`,
@@ -3072,7 +3111,7 @@ function generateScaleMinoriArmMelPool(
         skillLevel: level,
         conceptTag: `sesta_settima_melodica_${k.root}`,
         prompt: `Quali sono il 6° e il 7° grado della scala di ${k.root} Melodica ascendente?`,
-        subPrompt: 'Minore Melodica · 6ª maggiore e 7ª maggiore',
+        subPrompt: 'Gradi superiori della Minore Melodica',
         options: pickMel.options,
         correctIndex: pickMel.correctIndex,
         explanation: `${k.root} Melodica innalza sia il 6° (${k.mel6}) sia il 7° (${k.arm7}) grado rispetto alla minore naturale: [${k.melNotes.join(' – ')}].`,
@@ -3109,7 +3148,7 @@ function generateScaleMinoriArmMelPool(
         mode: 'quiz',
         skillLevel: level,
         conceptTag: `pentagramma_minam_${k.root}`,
-        prompt: `Osserva il 2° tetracordo (gradi 5°–6°–7°–8°) di ${k.root} sul pentagramma: quale scala minore identifica?`,
+        prompt: `Osserva il 2° tetracordo (gradi 5°–6°–7°–8°) su ${k.tonic} sul pentagramma: quale scala identifica?`,
         subPrompt: 'Lettura del 2° tetracordo sul pentagramma',
         options: staffPick.options,
         correctIndex: staffPick.correctIndex,
@@ -3145,7 +3184,7 @@ function generateScaleMinoriArmMelPool(
         id: 'minam_aug2',
         hash: 'min-arm-mel:quiz:aug2',
         tag: 'intervallo_2aum',
-        prompt: 'Quale intervallo caratteristico si forma tra il 6° grado (b6) e il 7° grado (7) nella Minore Armonica?',
+        prompt: 'Quale intervallo caratteristico si forma tra il 6° e il 7° grado nella scala Minore Armonica?',
         correct: '2ª aumentata (3 semitoni)',
         choices: ['2ª aumentata (3 semitoni)', '2ª maggiore (2 semitoni)', '2ª minore (1 semitono)', '4ª giusta (5 semitoni)'],
         exp: 'Tra b6 (8 ST) e 7M (11 ST) intercorrono esattamente 3 semitoni (una 2ª aumentata), fonte del timbro esotico della minore armonica.',
@@ -3323,10 +3362,24 @@ function generateModiMaggioriPool(
   const allowedModes = MAJOR_MODES.filter((m) => m.difficulty <= maxDiff);
   const modeNamePool = allowedModes.map((m) => m.name);
   const charPool = allowedModes.map((m) => m.characteristicNote);
-  const chordLabelPool = allowedModes.map((m) => m.chordQualityLabel);
+  const cleanChordQualityByModeId: Record<string, string> = {
+    ionico: 'Maj7 (Settima Maggiore)',
+    dorico: 'm7 (Minore Settima)',
+    frigio: 'm7 (Minore Settima)',
+    lidio: 'Maj7 (Settima Maggiore)',
+    misolidio: '7 (Settima di Dominante)',
+    eolio: 'm7 (Minore Settima)',
+    locrio: 'm7b5 (Semidiminuito)',
+  };
+  const cleanChordQualityPool = [
+    'Maj7 (Settima Maggiore)',
+    'm7 (Minore Settima)',
+    '7 (Settima di Dominante)',
+    'm7b5 (Semidiminuito)',
+  ];
 
   const nonCRootsByModeId: Record<string, { label: string; midi: number; preferFlats?: boolean }> = {
-    ionico: { label: 'G (Sol)', midi: 67 },
+    ionico: { label: 'C (Do)', midi: 60 },
     dorico: { label: 'D (Re)', midi: 62 },
     frigio: { label: 'E (Mi)', midi: 64 },
     lidio: { label: 'F (Fa)', midi: 65 },
@@ -3357,8 +3410,9 @@ function generateModiMaggioriPool(
         parMs: 5400,
       });
 
-      // 2. Harmonized chord quality on degree + C keyboard construction
-      const chordPick = pickDistractors(chordLabelPool, m.chordQualityLabel, 3, rng);
+      // 2. Harmonized chord quality on degree (degree-free options so Roman numeral never leaks!) + C keyboard construction
+      const cleanChordQuality = cleanChordQualityByModeId[m.id] ?? 'Maj7 (Settima Maggiore)';
+      const chordPick = pickDistractors(cleanChordQualityPool, cleanChordQuality, 3, rng);
       pool.push({
         id: `modmaj_harm_${m.id}`,
         signatureHash: `modi-maggiori:quiz:harm:${m.id}`,
@@ -3370,7 +3424,7 @@ function generateModiMaggioriPool(
         subPrompt: 'Armonizzazione a 4 voci della Scala Maggiore',
         options: chordPick.options,
         correctIndex: chordPick.correctIndex,
-        explanation: `Sul ${m.degreeRoman} grado (${m.name}) della scala maggiore si costruisce l’accordo ${m.chordQualityLabel} (es. in Do: ${m.chordSymbolOnC}).`,
+        explanation: `Sul ${m.degreeRoman} grado (${m.name}) della scala maggiore si costruisce l’accordo ${cleanChordQuality} (es. in Do: ${m.chordSymbolOnC}).`,
         revealKeyboardMidi: cMidis.slice(0, 7),
         keyboardAnswer: {
           expectedMidis: cMidis.slice(0, 7),
@@ -3381,7 +3435,7 @@ function generateModiMaggioriPool(
         parMs: 5200,
       });
 
-      // 3. Natural diatonic mode on its native C-major degree (non-C roots) + keyboard & staff reading
+      // 3. Natural diatonic mode on its native C-major degree + keyboard & staff reading (no mode-name leak in instruction!)
       const nativeRoot = nonCRootsByModeId[m.id];
       const nativeMidis = m.semitones.map((o) => nativeRoot.midi + o);
       const degPick = pickDistractors(modeNamePool, m.name, 3, rng);
@@ -3404,7 +3458,7 @@ function generateModiMaggioriPool(
           expectedMidis: nativeMidis.slice(0, 7),
           matchByPitchClass: true,
           anchorMidi: nativeRoot.midi,
-          instruction: `Partendo dalla tonica ${nativeRoot.label} evidenziata, costruisci il modo ${m.name}.`,
+          instruction: `Partendo dalla tonica ${nativeRoot.label} evidenziata, suona le 7 note del modo richiesto (solo tasti bianchi).`,
         },
         parMs: 5800,
       });
@@ -3412,19 +3466,19 @@ function generateModiMaggioriPool(
 
     // 4. Concrete Scale-Chord relation across tonalities C, G, F, strictly gated by mode difficulty
     const chordScaleRelations = [
-      { chord: 'Cmaj7', key: 'Do Maggiore (I)', modeName: 'Ionico (Maggiore)', rootMidi: 60, offsets: MAJOR_MODES[0].semitones, difficulty: 1 },
-      { chord: 'Dm7', key: 'Do Maggiore (II)', modeName: 'Dorico', rootMidi: 62, offsets: MAJOR_MODES[1].semitones, difficulty: 1 },
-      { chord: 'Em7', key: 'Do Maggiore (III)', modeName: 'Frigio', rootMidi: 64, offsets: MAJOR_MODES[2].semitones, difficulty: 2 },
-      { chord: 'Fmaj7', key: 'Do Maggiore (IV)', modeName: 'Lidio', rootMidi: 65, offsets: MAJOR_MODES[3].semitones, difficulty: 1 },
-      { chord: 'G7', key: 'Do Maggiore (V)', modeName: 'Misolidio', rootMidi: 67, offsets: MAJOR_MODES[4].semitones, difficulty: 1 },
-      { chord: 'Am7', key: 'Do Maggiore (VI)', modeName: 'Eolio (Minore Naturale)', rootMidi: 57, offsets: MAJOR_MODES[5].semitones, difficulty: 2 },
-      { chord: 'Bm7b5', key: 'Do Maggiore (VII)', modeName: 'Locrio', rootMidi: 59, offsets: MAJOR_MODES[6].semitones, difficulty: 3 },
-      { chord: 'Am7', key: 'Sol Maggiore (II)', modeName: 'Dorico', rootMidi: 57, offsets: MAJOR_MODES[1].semitones, difficulty: 1 },
-      { chord: 'D7', key: 'Sol Maggiore (V)', modeName: 'Misolidio', rootMidi: 62, offsets: MAJOR_MODES[4].semitones, difficulty: 1 },
-      { chord: 'Cmaj7', key: 'Sol Maggiore (IV)', modeName: 'Lidio', rootMidi: 60, offsets: MAJOR_MODES[3].semitones, difficulty: 1 },
-      { chord: 'Gm7', key: 'Fa Maggiore (II)', modeName: 'Dorico', rootMidi: 67, offsets: MAJOR_MODES[1].semitones, difficulty: 1 },
-      { chord: 'C7', key: 'Fa Maggiore (V)', modeName: 'Misolidio', rootMidi: 60, offsets: MAJOR_MODES[4].semitones, difficulty: 1 },
-      { chord: 'Bbmaj7', key: 'Fa Maggiore (IV)', modeName: 'Lidio', rootMidi: 58, offsets: MAJOR_MODES[3].semitones, difficulty: 1 },
+      { chord: 'Cmaj7', key: 'tonalità di Do (I grado)', modeName: 'Ionico (Maggiore)', rootMidi: 60, offsets: MAJOR_MODES[0].semitones, difficulty: 1 },
+      { chord: 'Dm7', key: 'tonalità di Do (II grado)', modeName: 'Dorico', rootMidi: 62, offsets: MAJOR_MODES[1].semitones, difficulty: 1 },
+      { chord: 'Em7', key: 'tonalità di Do (III grado)', modeName: 'Frigio', rootMidi: 64, offsets: MAJOR_MODES[2].semitones, difficulty: 2 },
+      { chord: 'Fmaj7', key: 'tonalità di Do (IV grado)', modeName: 'Lidio', rootMidi: 65, offsets: MAJOR_MODES[3].semitones, difficulty: 1 },
+      { chord: 'G7', key: 'tonalità di Do (V grado)', modeName: 'Misolidio', rootMidi: 67, offsets: MAJOR_MODES[4].semitones, difficulty: 1 },
+      { chord: 'Am7', key: 'tonalità di Do (VI grado)', modeName: 'Eolio (Minore Naturale)', rootMidi: 57, offsets: MAJOR_MODES[5].semitones, difficulty: 2 },
+      { chord: 'Bm7b5', key: 'tonalità di Do (VII grado)', modeName: 'Locrio', rootMidi: 59, offsets: MAJOR_MODES[6].semitones, difficulty: 3 },
+      { chord: 'Am7', key: 'tonalità di Sol (II grado)', modeName: 'Dorico', rootMidi: 57, offsets: MAJOR_MODES[1].semitones, difficulty: 1 },
+      { chord: 'D7', key: 'tonalità di Sol (V grado)', modeName: 'Misolidio', rootMidi: 62, offsets: MAJOR_MODES[4].semitones, difficulty: 1 },
+      { chord: 'Cmaj7', key: 'tonalità di Sol (IV grado)', modeName: 'Lidio', rootMidi: 60, offsets: MAJOR_MODES[3].semitones, difficulty: 1 },
+      { chord: 'Gm7', key: 'tonalità di Fa (II grado)', modeName: 'Dorico', rootMidi: 67, offsets: MAJOR_MODES[1].semitones, difficulty: 1 },
+      { chord: 'C7', key: 'tonalità di Fa (V grado)', modeName: 'Misolidio', rootMidi: 60, offsets: MAJOR_MODES[4].semitones, difficulty: 1 },
+      { chord: 'Bbmaj7', key: 'tonalità di Fa (IV grado)', modeName: 'Lidio', rootMidi: 58, offsets: MAJOR_MODES[3].semitones, difficulty: 1 },
     ].filter((r) => r.difficulty <= maxDiff);
 
     for (let i = 0; i < chordScaleRelations.length; i++) {
@@ -3438,7 +3492,7 @@ function generateModiMaggioriPool(
         mode: 'quiz',
         skillLevel: level,
         conceptTag: `relazione_${rel.modeName.split(' ')[0]}`,
-        prompt: `Su un accordo ${rel.chord} in funzione di ${rel.key}, quale modo della scala madre suona in relazione scala–accordo?`,
+        prompt: `Su un accordo ${rel.chord} in ${rel.key}, quale modo della scala madre suona in relazione scala–accordo?`,
         subPrompt: 'Relazione Scala–Accordo · Improvvisazione e Armonia',
         options: pick.options,
         correctIndex: pick.correctIndex,
@@ -3470,7 +3524,7 @@ function generateModiMaggioriPool(
           skillLevel: level,
           conceptTag: `ear_modo_${m.id}_${root.midi}`,
           prompt: `Ascolta il modo costruito sulla tonica ${root.label}: quale modo riconosci?`,
-          subPrompt: 'Ear Training · Colori modali della Scala Maggiore',
+          subPrompt: 'Ear Training · Colori dei modi diatonici',
           options: pick.options,
           correctIndex: pick.correctIndex,
           explanation: `Era il modo ${m.name} (${m.degreeRoman} grado) — tratto tipico: ${m.characteristicNote}.`,
@@ -3508,9 +3562,21 @@ function generateModiMinoriPool(
     'frigio-dominante': { label: 'E (Mi)', midi: 64 },
   };
 
+  const chordDescByModeId: Record<string, string> = {
+    'minore-melodico-i': 'una quadriade di tonica m(maj7) con 6ª e 7ª maggiori',
+    'dorico-b2': 'un accordo m7sus4 con 9ª minore sul II grado',
+    'lidio-aumentato': 'una quadriade con 3ª maggiore, 5ª eccedente e 7ª maggiore',
+    'lidio-dominante': 'un accordo di 7ª con 11ª eccedente (#11) non risolutivo',
+    'misolidio-b13': 'un accordo di 7ª con 6ª minore sul V grado della Minore Melodica',
+    'locrio-nat2': 'un accordo semidiminuito (m7b5) con 9ª naturale',
+    'superlocrio-alterata': 'un accordo di 7ª sul VII grado con tensioni b9, #9, #11 e b13',
+    'frigio-dominante': 'un accordo di 7ª con 9ª minore che risolve su tonica minore',
+  };
+
   if (mode === 'quiz') {
     for (const m of allowedModes) {
-      // 1. Mode -> Characteristic tension/intervals (+ keyboard on C)
+      const parentName = m.parentSystem === 'harmonic-minor' ? 'Minore Armonica' : 'Minore Melodica';
+      // 1. Parent system + degree -> Characteristic tension/intervals (+ keyboard on C, no mode alias spoiler!)
       const charPick = pickDistractors(charPool, m.characteristicNote, 3, rng);
       const midis = m.semitones.map((o) => 60 + o);
       pool.push({
@@ -3520,24 +3586,25 @@ function generateModiMinoriPool(
         mode: 'quiz',
         skillLevel: level,
         conceptTag: `char_${m.id}`,
-        prompt: `Quali alterazioni o tensioni identificano il modo ${m.name}?`,
-        subPrompt: `${m.parentSystem === 'harmonic-minor' ? 'Sistema Minore Armonica' : 'Sistema Minore Melodica'} · ${m.degreeRoman}`,
+        prompt: `Quali alterazioni o tensioni caratterizzano il modo costruito sul grado ${m.degreeRoman} della scala ${parentName}?`,
+        subPrompt: 'Tensioni caratteristiche dei modi minori',
         options: charPick.options,
         correctIndex: charPick.correctIndex,
-        explanation: `${m.name} (${m.degreeRoman}) è caratterizzato da: ${m.characteristicNote}.`,
+        explanation: `${m.name} (${m.degreeRoman} della ${parentName}) è caratterizzato da: ${m.characteristicNote}.`,
         audioPrompt: { kind: 'scale', midiNotes: midis, playbackStyle: 'melodic-up', tempoBpm: 124 },
         revealKeyboardMidi: midis.slice(0, 7),
         keyboardAnswer: {
           expectedMidis: midis.slice(0, 7),
           matchByPitchClass: true,
           anchorMidi: 60,
-          instruction: `Costruisci il modo ${m.name} partendo da Do (C) evidenziato.`,
+          instruction: `Costruisci il modo del grado ${m.degreeRoman} (${parentName}) partendo da Do (C) evidenziato.`,
         },
         parMs: 5600,
       });
 
-      // 2. Harmonized chord -> Mode
+      // 2. Harmonized chord description -> Mode (without repeating mode-name tokens!)
       const modePick = pickDistractors(modeNamePool, m.name, 3, rng);
+      const chordDesc = chordDescByModeId[m.id] ?? m.chordQualityLabel;
       pool.push({
         id: `modmin_chord2mode_${m.id}`,
         signatureHash: `modi-minori:quiz:c2m:${m.id}`,
@@ -3545,7 +3612,7 @@ function generateModiMinoriPool(
         mode: 'quiz',
         skillLevel: level,
         conceptTag: `relazione_${m.id}`,
-        prompt: `Quale modo minore si abbina per eccellenza all’accordo ${m.chordQualityLabel} (es. ${m.chordSymbolOnC})?`,
+        prompt: `Quale modo minore si abbina per eccellenza a ${chordDesc}?`,
         subPrompt: 'Armonizzazione e relazione scala–accordo minore',
         options: modePick.options,
         correctIndex: modePick.correctIndex,
@@ -3555,7 +3622,7 @@ function generateModiMinoriPool(
         parMs: 5600,
       });
 
-      // 3. Mode -> Chord Quality + non-C idiomatic keyboard construction
+      // 3. Degree + parent system -> Chord Quality + non-C idiomatic keyboard construction (no mode-name spoiler!)
       const qualPick = pickDistractors(chordQualityPool, m.chordQualityLabel, 3, rng);
       const idiomaticRoot = practicalRoots[m.id] ?? { label: 'D (Re)', midi: 62 };
       const idiomaticMidis = m.semitones.map((o) => idiomaticRoot.midi + o);
@@ -3566,7 +3633,7 @@ function generateModiMinoriPool(
         mode: 'quiz',
         skillLevel: level,
         conceptTag: `accordo_${m.id}`,
-        prompt: `Quale accordo si ottiene armonizzando il grado ${m.degreeRoman} (${m.name})?`,
+        prompt: `Quale qualità di accordo nasce armonizzando il grado ${m.degreeRoman} della scala ${parentName}?`,
         subPrompt: `Armonizzazione delle scale minori · Costruzione su ${idiomaticRoot.label}`,
         options: qualPick.options,
         correctIndex: qualPick.correctIndex,
@@ -3576,13 +3643,13 @@ function generateModiMinoriPool(
           expectedMidis: idiomaticMidis.slice(0, 7),
           matchByPitchClass: true,
           anchorMidi: idiomaticRoot.midi,
-          instruction: `Costruisci ${idiomaticRoot.label.split(' ')[0]} ${m.name} sulla tastiera dalla tonica evidenziata.`,
+          instruction: `Costruisci su ${idiomaticRoot.label.split(' ')[0]} il modo del grado ${m.degreeRoman} dalla tonica evidenziata.`,
         },
         parMs: 5500,
       });
     }
 
-    // 4. Concrete applied harmonic situations (difficulty-gated)
+    // 4. Concrete applied harmonic situations (difficulty-gated, zero literal token leaks)
     const appliedMinorModes = [
       {
         id: 'app_e7_am',
@@ -3594,7 +3661,7 @@ function generateModiMinoriPool(
       },
       {
         id: 'app_g7alt',
-        prompt: 'Su un accordo G7alt (con b9, #9, #11, b13) diretto verso Do, quale modo di Ab Minore Melodica usi su Sol?',
+        prompt: 'Su un accordo G7 con b9, #9, #11 e b13 diretto verso Do, quale modo di Ab Minore Melodica usi su Sol?',
         correct: 'Superlocrio / Scala Alterata',
         exp: 'Il VII modo di Ab Minore Melodica partendo da G è G Superlocrio (Scala Alterata), contenente tutte le estensioni alterate.',
         midis: [67, 68, 70, 71, 73, 75, 77, 79],
@@ -3626,7 +3693,7 @@ function generateModiMinoriPool(
       },
       {
         id: 'app_ebmaj7s5',
-        prompt: 'Su un accordo maj7#5 (es. Ebmaj7#5 nato dal III grado di C Minore Melodica), quale modo si utilizza?',
+        prompt: 'Su una quadriade con 3ª maggiore, 5ª eccedente e 7ª maggiore sul III grado di Do Minore Melodica, quale modo si utilizza?',
         correct: 'Lidio Aumentato (#5)',
         exp: 'Il III modo della Minore Melodica combina #4 (#11) e #5: è il modo di Eb Lidio Aumentato.',
         midis: [63, 65, 67, 69, 71, 72, 74, 75],
@@ -3892,13 +3959,35 @@ function generateProgressioniPool(
     });
 
     const allChordsList = concreteExercises.map((e) => e.chords);
+    const sameTonalityExtras = {
+      major: ['I – IV – I – V (Maggiore)', 'I – IIIm – IV – V (Maggiore)'],
+      minor: ['i – iv – VII – i (Minore nat.)', 'i – III – VII – i (Minore nat.)'],
+    };
 
     for (const ex of concreteExercises) {
       const progDef = CHORD_PROGRESSIONS.find((p) => p.id === ex.progId)!;
       const seq = progDef.chordOffsets.map((offsets) => offsets.map((o) => ex.key.tonicMidi + o));
+      const keyTriads = ex.key.major ?? ex.key.minor ?? ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'B°'];
 
-      // Forward: Roman -> concrete chords
-      const chPick = pickDistractors(allChordsList, ex.chords, 3, rng);
+      // Forward: Roman -> concrete chords (generate same-key diatonic distractors so tonic never reveals the answer!)
+      const isThreeChord = ex.chords.split(' – ').length === 3;
+      const sameKeyDistractors = isThreeChord
+        ? [
+            `${keyTriads[3]} – ${keyTriads[4]} – ${keyTriads[0]}`,
+            `${keyTriads[5]} – ${keyTriads[3]} – ${keyTriads[0]}`,
+            `${keyTriads[2]} – ${keyTriads[4]} – ${keyTriads[0]}`,
+            `${keyTriads[1]} – ${keyTriads[3]} – ${keyTriads[0]}`,
+          ]
+        : [
+            `${keyTriads[0]} – ${keyTriads[4]} – ${keyTriads[5]} – ${keyTriads[3]}`,
+            `${keyTriads[0]} – ${keyTriads[3]} – ${keyTriads[4]} – ${keyTriads[0]}`,
+            `${keyTriads[0]} – ${keyTriads[5]} – ${keyTriads[3]} – ${keyTriads[4]}`,
+            `${keyTriads[0]} – ${keyTriads[3]} – ${keyTriads[5]} – ${keyTriads[4]}`,
+            `${keyTriads[0]} – ${keyTriads[4]} – ${keyTriads[3]} – ${keyTriads[0]}`,
+            `${keyTriads[0]} – ${keyTriads[5]} – ${keyTriads[2]} – ${keyTriads[6]}`,
+            `${keyTriads[0]} – ${keyTriads[6]} – ${keyTriads[5]} – ${keyTriads[4]}`,
+          ];
+      const chPick = pickPrioritizedDistractors(sameKeyDistractors, allChordsList, ex.chords, 3, rng);
       pool.push({
         id: `prog_r2c_${ex.id}`,
         signatureHash: `progressioni:quiz:r2c:${ex.id}`,
@@ -3922,8 +4011,14 @@ function generateProgressioniPool(
         parMs: 5600,
       });
 
-      // Reverse: concrete chords -> Roman analysis
-      const romPick = pickDistractors(allowedRomans, ex.romans, 3, rng);
+      // Reverse: concrete chords -> Roman analysis (strictly prioritize same-tonality Roman options!)
+      const sameTonalityRomans = [
+        ...allowedProgs
+          .filter((p) => p.tonalityType === progDef.tonalityType)
+          .map((p) => `${p.romans} (${p.tonalityType === 'major' ? 'Maggiore' : 'Minore nat.'})`),
+        ...sameTonalityExtras[progDef.tonalityType],
+      ];
+      const romPick = pickPrioritizedDistractors(sameTonalityRomans, allowedRomans, ex.romans, 3, rng);
       pool.push({
         id: `prog_c2r_${ex.id}`,
         signatureHash: `progressioni:quiz:c2r:${ex.id}`,
@@ -3947,11 +4042,10 @@ function generateProgressioniPool(
         parMs: 5600,
       });
 
-      // Missing chord completion with interactive keyboard triad build
+      // Missing chord completion with interactive keyboard triad build (zero missing-chord or anchorMidi spoiler!)
       const parts = ex.chords.split(' – ');
       const maskedParts = parts.map((p, idx) => (idx === ex.missingIdx ? '[ ? ]' : p));
-      const keyScaleChords = ex.key.major ?? ex.key.minor ?? ['C', 'Dm', 'Em', 'F', 'G', 'Am'];
-      const fillPick = pickDistractors(keyScaleChords, ex.missingAnswer, 3, rng);
+      const fillPick = pickDistractors(keyTriads, ex.missingAnswer, 3, rng);
       pool.push({
         id: `prog_fill_${ex.id}`,
         signatureHash: `progressioni:quiz:fill:${ex.id}`,
@@ -3975,14 +4069,13 @@ function generateProgressioniPool(
         keyboardAnswer: {
           expectedMidis: ex.missingMidis,
           matchByPitchClass: true,
-          anchorMidi: ex.missingMidis[0],
-          instruction: `Costruisci sulla tastiera la triade mancante (${ex.missingAnswer}).`,
+          instruction: 'Costruisci sulla tastiera la triade mancante che completa la progressione.',
         },
         parMs: 6200,
       });
     }
 
-    // 2. Tonal functions & Keyboard chord completion in progressions
+    // 2. Tonal functions (verbal theory questions without answer-leaking keyboard hints)
     const functionQs = [
       {
         id: 'func_tonica',
@@ -3991,7 +4084,6 @@ function generateProgressioniPool(
         choices: ['I, IIIm e VIm', 'IV e V solamente', 'IIm e VII°', 'IV, V e VII°'],
         exp: 'I, IIIm e VIm condividono due note con l’accordo di Tonica I (es. in C: C, Em, Am) e svolgono funzione di riposo/sostituzione.',
         kbMidis: [60, 64, 67],
-        kbHint: 'Costruisci l’accordo di Tonica (I = C maggiore) in Do Maggiore.',
       },
       {
         id: 'func_sottodominante',
@@ -4000,7 +4092,6 @@ function generateProgressioniPool(
         choices: ['IV (Maggiore) e IIm (Minore)', 'I (Maggiore) e V (Maggiore)', 'IIIm e VIm', 'V e VII°'],
         exp: 'Sia IV (es. F) sia IIm (es. Dm) contengono il 4° grado della scala e preparano naturalmente la Dominante V.',
         kbMidis: [65, 69, 72],
-        kbHint: 'Costruisci l’accordo di Sottodominante IV (F maggiore) in Do Maggiore.',
       },
       {
         id: 'func_dominante',
@@ -4009,11 +4100,10 @@ function generateProgressioniPool(
         choices: ['Dominante (V grado)', 'Tonica (I grado)', 'Sottodominante (IV grado)', 'Mediante (IIIm grado)'],
         exp: 'L’accordo di Dominante (V) contiene la sensibile che tende verso la tonica I nelle cadenze autentiche V → I.',
         kbMidis: [67, 71, 74],
-        kbHint: 'Costruisci l’accordo di Dominante V (G maggiore) in Do Maggiore.',
       },
       {
         id: 'func_min_nat_v',
-        prompt: 'Nella Scala Minore Naturale pura (senza alterare il 7° grado), che qualità hanno gli accordi sul iv, v, VI e VII grado?',
+        prompt: 'Nella Scala Minore Naturale pura (senza alterare il 7° grado), che qualità hanno gli accordi sui gradi 4°, 5°, 6° e 7°?',
         correct: 'iv minore, v minore, VI maggiore, VII maggiore',
         choices: [
           'iv minore, v minore, VI maggiore, VII maggiore',
@@ -4023,7 +4113,6 @@ function generateProgressioniPool(
         ],
         exp: 'Armonizzando la minore naturale (es. Am): i=Am, ii°=B°, III=C, iv=Dm, v=Em, VI=F, VII=G.',
         kbMidis: [65, 69, 72],
-        kbHint: 'Costruisci l’accordo VI (F maggiore) tipico di Am – F – G – Am.',
       },
     ];
 
@@ -4043,28 +4132,23 @@ function generateProgressioniPool(
         explanation: fq.exp,
         audioPrompt: { kind: 'chord', midiNotes: fq.kbMidis, playbackStyle: 'harmonic' },
         revealKeyboardMidi: fq.kbMidis,
-        keyboardAnswer: {
-          expectedMidis: fq.kbMidis,
-          matchByPitchClass: true,
-          anchorMidi: fq.kbMidis[0],
-          instruction: fq.kbHint,
-        },
         parMs: 5400,
       });
     }
   } else {
     // EAR TRAINING: Hear real multi-chord progressions transposed across Major & Natural Minor tonalities
+    // Prompt gives ONLY the tonic note (never "Maggiore"/"Minore") so students hear both mode & progression!
     const majorRoots = [
-      { label: 'Do Maggiore (C)', midi: 60 },
-      { label: 'Sol Maggiore (G)', midi: 55 },
-      { label: 'Fa Maggiore (F)', midi: 53 },
-      { label: 'Re Maggiore (D)', midi: 62 },
+      { label: 'Do (C)', midi: 60 },
+      { label: 'Sol (G)', midi: 55 },
+      { label: 'Fa (F)', midi: 53 },
+      { label: 'Re (D)', midi: 62 },
     ];
     const minorRoots = [
-      { label: 'La Minore (Am)', midi: 57 },
-      { label: 'Re Minore (Dm)', midi: 62 },
-      { label: 'Mi Minore (Em)', midi: 64 },
-      { label: 'Do Minore (Cm)', midi: 60 },
+      { label: 'La (A)', midi: 57 },
+      { label: 'Re (D)', midi: 62 },
+      { label: 'Mi (E)', midi: 64 },
+      { label: 'Do (C)', midi: 60 },
     ];
 
     const earOptionPool = allowedRomans;
@@ -4083,7 +4167,7 @@ function generateProgressioniPool(
           mode: 'ear',
           skillLevel: level,
           conceptTag: `ear_${prog.id}_${r.midi}`,
-          prompt: `Ascolta la sequenza completa di accordi in ${r.label}: quale progressione armonica senti?`,
+          prompt: `Ascolta la sequenza completa di accordi dalla tonica ${r.label}: quale progressione armonica senti?`,
           subPrompt: 'Ear Training · Progressioni armoniche reali',
           options: pick.options,
           correctIndex: pick.correctIndex,
