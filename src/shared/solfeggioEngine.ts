@@ -868,8 +868,13 @@ export function computeSolfeggioSeal(
   return 'bronze';
 }
 
-const VOCAL_PERFECT_MS = 105;
-const VOCAL_GOOD_MS = 200;
+const VOCAL_PERFECT_MS = 135;
+const VOCAL_GOOD_MS = 245;
+const VOCAL_PITCH_TOLERANCE_CENTS = 65;
+const VOCAL_DRIFT_TOLERANCE_CENTS = 58;
+const VOCAL_DRIFT_MAX_RAW_CENTS = 85;
+const VOCAL_MAX_GLOBAL_BIAS_CENTS = 45;
+const VOCAL_CLUSTER_RADIUS_CENTS = 68;
 
 function computeMedian(values: number[]): number {
   if (values.length === 0) return 0;
@@ -884,10 +889,151 @@ function pitchClassOf(midi: number): number {
   return ((Math.round(midi) % 12) + 12) % 12;
 }
 
+function frameMidiFloat(f: CapturedPitchFrame): number {
+  if (Number.isFinite(f.frequencyHz) && f.frequencyHz > 20) {
+    return 69 + 12 * Math.log2(f.frequencyHz / 440);
+  }
+  const cents = Number.isFinite(f.centsOff) ? f.centsOff : 0;
+  return f.midi + cents / 100;
+}
+
+/** Signed distance in cents from expectedMidi (wrapped into (-600, +600] when octave-equivalent). */
+function signedCentsDistance(
+  sungMidiFloat: number,
+  expectedMidi: number,
+  allowOctaveEquivalent: boolean,
+): number {
+  let diffSemis = sungMidiFloat - expectedMidi;
+  if (allowOctaveEquivalent) {
+    diffSemis = ((((diffSemis + 6) % 12) + 12) % 12) - 6;
+  }
+  return diffSemis * 100;
+}
+
+interface WeightedVocalFrame extends CapturedPitchFrame {
+  adjustedMs: number;
+  midiFloat: number;
+  weight: number;
+}
+
+interface VocalPitchCluster {
+  centerMidiFloat: number;
+  frames: WeightedVocalFrame[];
+  totalWeight: number;
+}
+
+function computeClusterFromCenter(
+  frames: WeightedVocalFrame[],
+  seedMidiFloat: number,
+  allowOctaveEquivalent: boolean,
+  radiusCents: number,
+): VocalPitchCluster {
+  const members: WeightedVocalFrame[] = [];
+  let weightSum = 0;
+  let offsetWeightedSum = 0;
+  let octaveWeightedSum = 0;
+
+  for (const f of frames) {
+    const distCents = signedCentsDistance(f.midiFloat, seedMidiFloat, allowOctaveEquivalent);
+    if (Math.abs(distCents) <= radiusCents) {
+      members.push(f);
+      weightSum += f.weight;
+      offsetWeightedSum += distCents * f.weight;
+      // Track actual sung octave cleanly around the seed
+      const octaveShift = allowOctaveEquivalent
+        ? Math.round((f.midiFloat - seedMidiFloat) / 12) * 12
+        : 0;
+      octaveWeightedSum += octaveShift * f.weight;
+    }
+  }
+
+  if (weightSum <= 0 || members.length === 0) {
+    return { centerMidiFloat: seedMidiFloat, frames: [], totalWeight: 0 };
+  }
+
+  const refinedOffsetSemis = offsetWeightedSum / weightSum / 100;
+  const meanOctaveShift = allowOctaveEquivalent
+    ? Math.round(octaveWeightedSum / weightSum / 12) * 12
+    : 0;
+
+  return {
+    centerMidiFloat: seedMidiFloat + refinedOffsetSemis + meanOctaveShift,
+    frames: members,
+    totalWeight: weightSum,
+  };
+}
+
+function findDominantVocalCluster(
+  frames: WeightedVocalFrame[],
+  expectedMidi: number | null,
+  prevExpectedMidi: number | null,
+  nextExpectedMidi: number | null,
+  allowOctaveEquivalent: boolean,
+  durMs: number,
+): VocalPitchCluster {
+  let bestCluster: VocalPitchCluster = {
+    centerMidiFloat: frames[0].midiFloat,
+    frames: [frames[0]],
+    totalWeight: frames[0].weight,
+  };
+  const totalWindowWeight = frames.reduce((acc, f) => acc + f.weight, 0);
+
+  for (const seed of frames) {
+    const cand = computeClusterFromCenter(
+      frames,
+      seed.midiFloat,
+      allowOctaveEquivalent,
+      VOCAL_CLUSTER_RADIUS_CENTS,
+    );
+    if (cand.totalWeight > bestCluster.totalWeight) {
+      bestCluster = cand;
+    }
+  }
+
+  // Legato transition / carry-over guard:
+  // If the heaviest cluster is merely a carry-over from the previous note (or early glide to the next)
+  // while the singer clearly settled onto the expected note for a meaningful portion of the window,
+  // credit the target pitch cluster so timing reflects the transition instead of a false wrong-pitch.
+  if (expectedMidi !== null && totalWindowWeight > 0) {
+    const bestDistToTarget = Math.abs(
+      signedCentsDistance(bestCluster.centerMidiFloat, expectedMidi, allowOctaveEquivalent),
+    );
+    if (bestDistToTarget > VOCAL_PITCH_TOLERANCE_CENTS) {
+      const isPrevCarryOver =
+        prevExpectedMidi !== null &&
+        Math.abs(signedCentsDistance(prevExpectedMidi, expectedMidi, allowOctaveEquivalent)) >= 80 &&
+        Math.abs(signedCentsDistance(bestCluster.centerMidiFloat, prevExpectedMidi, allowOctaveEquivalent)) <= 75;
+      const isNextAnticipation =
+        nextExpectedMidi !== null &&
+        Math.abs(signedCentsDistance(nextExpectedMidi, expectedMidi, allowOctaveEquivalent)) >= 80 &&
+        Math.abs(signedCentsDistance(bestCluster.centerMidiFloat, nextExpectedMidi, allowOctaveEquivalent)) <= 75;
+
+      if (isPrevCarryOver || isNextAnticipation) {
+        const targetCluster = computeClusterFromCenter(
+          frames,
+          expectedMidi,
+          allowOctaveEquivalent,
+          VOCAL_CLUSTER_RADIUS_CENTS,
+        );
+        const minTargetFrames = durMs <= 450 ? 1 : 2;
+        if (
+          targetCluster.frames.length >= minTargetFrames &&
+          targetCluster.totalWeight >= totalWindowWeight * 0.35
+        ) {
+          return targetCluster;
+        }
+      }
+    }
+  }
+
+  return bestCluster;
+}
+
 /**
- * Continuous pitch-contour evaluator for sung / acoustic melodic solfeggio via microphone.
- * Evaluates sustained vowel intonation inside each note's core window (immune to consonants,
- * portamento glides, vibrato peaks, metronome transients, repeated notes, and octave shifts).
+ * Continuous two-pass pitch-contour evaluator for sung / acoustic melodic solfeggio via microphone.
+ * Evaluates sustained vowel intonation using continuous cent clustering (immune to semitone-boundary
+ * vibrato splitting, consonants, portamento glides, metronome transients, repeated notes, octave
+ * shifts, and slight a-cappella global pitch-center drift).
  */
 function evaluateVocalMelodicPerformance(
   exercise: SolfeggioExercise,
@@ -901,13 +1047,15 @@ function evaluateVocalMelodicPerformance(
 ): SolfeggioEvaluationResult {
   const { allowOctaveEquivalent, latencyOffsetMs } = options;
 
-  const adjustedFrames = pitchFrames
+  const adjustedFrames: WeightedVocalFrame[] = pitchFrames
     .filter((f) => Number.isFinite(f.timestampMs) && Number.isFinite(f.midi))
     .map((f) => ({
       ...f,
       adjustedMs: f.timestampMs - latencyOffsetMs,
+      midiFloat: frameMidiFloat(f),
+      weight: f.clarity * Math.max(0.25, Math.min(1.0, f.rms * 16)),
     }))
-    .filter((f) => f.adjustedMs >= -300 && f.adjustedMs <= exercise.totalDurationMs + 350)
+    .filter((f) => f.adjustedMs >= -300 && f.adjustedMs <= exercise.totalDurationMs + 380)
     .sort((a, b) => a.adjustedMs - b.adjustedMs);
 
   const adjustedOnsets = capturedEvents
@@ -919,6 +1067,126 @@ function evaluateVocalMelodicPerformance(
     .sort((a, b) => a.adjustedMs - b.adjustedMs);
 
   const onsetExpected = exercise.events.filter((e) => e.requiresOnset);
+
+  // Precompute next sounded expected MIDI for each event (for legato anticipation guard)
+  const nextSoundedMidiByIndex = new Map<number, number | null>();
+  let upcomingMidi: number | null = null;
+  for (let i = exercise.events.length - 1; i >= 0; i--) {
+    const ev = exercise.events[i];
+    nextSoundedMidiByIndex.set(ev.index, upcomingMidi);
+    if (ev.requiresOnset && ev.expectedMidi !== null) {
+      upcomingMidi = ev.expectedMidi;
+    } else if (ev.isRest) {
+      upcomingMidi = null;
+    }
+  }
+
+  // Pass 1: Extract sustained continuous pitch cluster per sounded note
+  interface SoundedPass1 {
+    event: ExpectedBeatEvent;
+    prevSoundedExpectedMidi: number | null;
+    prevWasRest: boolean;
+    cluster: VocalPitchCluster | null;
+    rawErrorCents: number | null;
+    wrappedErrorCents: number | null;
+  }
+
+  const pass1ByIndex = new Map<number, SoundedPass1>();
+  const nearErrorsForGlobalBias: number[] = [];
+  let soundedWithFramesCount = 0;
+
+  let prevSoundedExpectedMidi: number | null = null;
+  let prevWasRest = true;
+
+  for (const ev of exercise.events) {
+    if (ev.isRest) {
+      prevWasRest = true;
+      continue;
+    }
+    if (ev.isTiedContinuation) {
+      continue;
+    }
+
+    const dur = ev.durationMs;
+    const coreLeadIn = Math.min(130, Math.round(dur * 0.2));
+    const coreTailTrim = Math.min(70, Math.round(dur * 0.12));
+    const coreStart = ev.expectedMs + coreLeadIn;
+    const coreEnd = Math.max(coreStart + 80, ev.endMs - coreTailTrim);
+
+    let noteFrames = adjustedFrames.filter(
+      (f) => f.adjustedMs >= coreStart && f.adjustedMs <= coreEnd,
+    );
+    if (noteFrames.length < 2) {
+      noteFrames = adjustedFrames.filter(
+        (f) => f.adjustedMs >= ev.expectedMs - 90 && f.adjustedMs <= ev.endMs + 90,
+      );
+    }
+
+    const hasSingleClearFrame = noteFrames.length === 1 && noteFrames[0].clarity >= 0.68;
+    const minRequiredFrames = hasSingleClearFrame ? 1 : 2;
+
+    if (noteFrames.length < minRequiredFrames) {
+      pass1ByIndex.set(ev.index, {
+        event: ev,
+        prevSoundedExpectedMidi,
+        prevWasRest,
+        cluster: null,
+        rawErrorCents: null,
+        wrappedErrorCents: null,
+      });
+    } else {
+      const nextMidi = nextSoundedMidiByIndex.get(ev.index) ?? null;
+      const cluster = findDominantVocalCluster(
+        noteFrames,
+        ev.expectedMidi,
+        prevWasRest ? null : prevSoundedExpectedMidi,
+        nextMidi,
+        allowOctaveEquivalent,
+        dur,
+      );
+      const rawErrorCents =
+        ev.expectedMidi !== null
+          ? signedCentsDistance(cluster.centerMidiFloat, ev.expectedMidi, allowOctaveEquivalent)
+          : 0;
+      const wrappedErrorCents =
+        ev.expectedMidi !== null
+          ? signedCentsDistance(cluster.centerMidiFloat, ev.expectedMidi, true)
+          : 0;
+
+      soundedWithFramesCount += 1;
+      if (Math.abs(rawErrorCents) <= VOCAL_DRIFT_MAX_RAW_CENTS) {
+        nearErrorsForGlobalBias.push(rawErrorCents);
+      }
+
+      pass1ByIndex.set(ev.index, {
+        event: ev,
+        prevSoundedExpectedMidi,
+        prevWasRest,
+        cluster,
+        rawErrorCents,
+        wrappedErrorCents,
+      });
+    }
+
+    prevSoundedExpectedMidi = ev.expectedMidi;
+    prevWasRest = false;
+  }
+
+  // Estimate singer's global a-cappella tuning center (capped at ±45 cents so semitone errors never pass)
+  let globalTuningBiasCents = 0;
+  const minNearForBias = Math.min(3, Math.max(1, soundedWithFramesCount));
+  if (
+    soundedWithFramesCount > 0 &&
+    nearErrorsForGlobalBias.length >= minNearForBias &&
+    nearErrorsForGlobalBias.length >= soundedWithFramesCount * 0.5
+  ) {
+    globalTuningBiasCents = Math.max(
+      -VOCAL_MAX_GLOBAL_BIAS_CENTS,
+      Math.min(VOCAL_MAX_GLOBAL_BIAS_CENTS, computeMedian(nearErrorsForGlobalBias)),
+    );
+  }
+
+  // Pass 2: Grade timing & intonation with continuous tolerance and global tuning-center adaptation
   const beatResults: EvaluatedBeatResult[] = [];
   let perfectCount = 0;
   let goodCount = 0;
@@ -934,13 +1202,9 @@ function evaluateVocalMelodicPerformance(
   const matchedAbsDeltas: number[] = [];
   const matchedSignedDeltas: number[] = [];
 
-  let prevSoundedExpectedMidi: number | null = null;
-  let prevWasRest = true;
-
   for (const ev of exercise.events) {
     if (ev.isRest) {
-      prevWasRest = true;
-      const restCoreStart = ev.expectedMs + 130;
+      const restCoreStart = ev.expectedMs + 145;
       const restCoreEnd = ev.endMs - 90;
       const voicedInRest =
         restCoreEnd > restCoreStart
@@ -948,10 +1212,10 @@ function evaluateVocalMelodicPerformance(
               (f) =>
                 f.adjustedMs >= restCoreStart &&
                 f.adjustedMs <= restCoreEnd &&
-                f.clarity >= 0.76,
+                f.clarity >= 0.78,
             )
           : [];
-      const hasSingingInRest = voicedInRest.length >= 7;
+      const hasSingingInRest = voicedInRest.length >= 8;
       if (hasSingingInRest) {
         extraOnRestCount += 1;
       }
@@ -1000,28 +1264,9 @@ function evaluateVocalMelodicPerformance(
       continue;
     }
 
-    const dur = ev.durationMs;
-    const coreLeadIn = Math.min(130, Math.round(dur * 0.2));
-    const coreTailTrim = Math.min(70, Math.round(dur * 0.12));
-    const coreStart = ev.expectedMs + coreLeadIn;
-    const coreEnd = Math.max(coreStart + 80, ev.endMs - coreTailTrim);
-
-    let noteFrames = adjustedFrames.filter(
-      (f) => f.adjustedMs >= coreStart && f.adjustedMs <= coreEnd,
-    );
-    if (noteFrames.length < 2) {
-      noteFrames = adjustedFrames.filter(
-        (f) => f.adjustedMs >= ev.expectedMs - 60 && f.adjustedMs <= ev.endMs + 60,
-      );
-    }
-
-    const minRequiredFrames =
-      dur <= 450 && noteFrames.length === 1 && noteFrames[0].clarity >= 0.75 ? 1 : 2;
-
-    if (noteFrames.length < minRequiredFrames) {
+    const p1 = pass1ByIndex.get(ev.index);
+    if (!p1 || !p1.cluster) {
       missedCount += 1;
-      prevSoundedExpectedMidi = ev.expectedMidi;
-      prevWasRest = false;
       beatResults.push({
         expectedIndex: ev.index,
         barIndex: ev.barIndex,
@@ -1044,92 +1289,71 @@ function evaluateVocalMelodicPerformance(
       continue;
     }
 
-    // Group frames by pitch class (when octave-equivalent) or exact MIDI (when strict octave)
-    const groupKeyOf = (midi: number): number =>
-      allowOctaveEquivalent ? pitchClassOf(midi) : Math.round(midi);
-
-    const groupWeights = new Map<number, number>();
-    const groupFrames = new Map<number, typeof noteFrames>();
-    for (const f of noteFrames) {
-      const key = groupKeyOf(f.midi);
-      const weight = f.clarity * Math.max(0.25, Math.min(1.0, f.rms * 16));
-      groupWeights.set(key, (groupWeights.get(key) ?? 0) + weight);
-      const arr = groupFrames.get(key);
-      if (arr) arr.push(f);
-      else groupFrames.set(key, [f]);
-    }
-
-    let winningKey = 0;
-    let bestWeight = -1;
-    for (const [k, w] of groupWeights.entries()) {
-      if (w > bestWeight) {
-        bestWeight = w;
-        winningKey = k;
-      }
-    }
-
-    const winningList = groupFrames.get(winningKey) ?? noteFrames;
-    // Find most frequent exact MIDI within winning group so we display exact heard octave (e.g. Do3)
-    const midiCounts = new Map<number, number>();
-    for (const f of winningList) {
-      const rounded = Math.round(f.midi);
-      midiCounts.set(rounded, (midiCounts.get(rounded) ?? 0) + 1);
-    }
-    let dominantMidi = Math.round(winningList[0].midi);
-    let bestMidiCount = -1;
-    for (const [m, cnt] of midiCounts.entries()) {
-      if (cnt > bestMidiCount) {
-        bestMidiCount = cnt;
-        dominantMidi = m;
-      }
-    }
-
-    const medianCentsOff = computeMedian(winningList.map((f) => f.centsOff));
+    const { cluster } = p1;
     const expectedMidi = ev.expectedMidi;
-    const isSamePitchClass =
-      expectedMidi !== null && pitchClassOf(dominantMidi) === pitchClassOf(expectedMidi);
-    const isExactMidi = expectedMidi !== null && dominantMidi === expectedMidi;
-    const centsOk = Math.abs(medianCentsOff) <= 48;
+    const rawErrorCents = p1.rawErrorCents ?? 0;
+    const wrappedErrorCents = p1.wrappedErrorCents ?? 0;
+    const adjustedErrorCents = rawErrorCents - globalTuningBiasCents;
 
-    const noteMatch =
-      expectedMidi === null
-        ? true
-        : allowOctaveEquivalent
-          ? isSamePitchClass
-          : isExactMidi;
-    const pitchCorrect = noteMatch && centsOk;
+    const directPitchOk = Math.abs(rawErrorCents) <= VOCAL_PITCH_TOLERANCE_CENTS;
+    const driftAdaptedPitchOk =
+      Math.abs(globalTuningBiasCents) >= 10 &&
+      Math.abs(rawErrorCents) <= VOCAL_DRIFT_MAX_RAW_CENTS &&
+      Math.abs(adjustedErrorCents) <= VOCAL_DRIFT_TOLERANCE_CENTS;
+
+    const pitchCorrect = expectedMidi === null ? true : directPitchOk || driftAdaptedPitchOk;
     const isOctaveOnlyMismatch =
       expectedMidi !== null &&
       !allowOctaveEquivalent &&
-      isSamePitchClass &&
-      !isExactMidi &&
-      centsOk;
+      !pitchCorrect &&
+      Math.abs(wrappedErrorCents) <= VOCAL_PITCH_TOLERANCE_CENTS &&
+      Math.abs(rawErrorCents) >= 600;
 
     if (isOctaveOnlyMismatch) {
       octaveMismatchCount += 1;
     }
 
-    // Estimate vocal attack / entry timing around ev.expectedMs
-    const isRepeatedPitch =
-      !prevWasRest &&
-      prevSoundedExpectedMidi !== null &&
-      expectedMidi !== null &&
-      pitchClassOf(prevSoundedExpectedMidi) === pitchClassOf(expectedMidi);
+    // Compute clean display MIDI: when pitch is accepted, display the matched pitch class in the
+    // singer's sung octave so a +53c note isn't confusingly labeled as the neighboring semitone.
+    const dominantMidi =
+      pitchCorrect && expectedMidi !== null
+        ? allowOctaveEquivalent
+          ? expectedMidi + Math.round((cluster.centerMidiFloat - expectedMidi) / 12) * 12
+          : expectedMidi
+        : Math.round(cluster.centerMidiFloat);
+    const displayCentsOff =
+      expectedMidi !== null && pitchCorrect
+        ? Math.round(rawErrorCents)
+        : Math.round((cluster.centerMidiFloat - Math.round(cluster.centerMidiFloat)) * 100);
 
-    const entryLeadMs = Math.min(180, Math.round(dur * 0.42));
+    // Estimate vocal attack / entry timing around ev.expectedMs
+    const dur = ev.durationMs;
+    const coreLeadIn = Math.min(130, Math.round(dur * 0.2));
+    const coreTailTrim = Math.min(70, Math.round(dur * 0.12));
+    const coreEnd = Math.max(ev.expectedMs + coreLeadIn + 80, ev.endMs - coreTailTrim);
+    const isRepeatedPitch =
+      !p1.prevWasRest &&
+      p1.prevSoundedExpectedMidi !== null &&
+      expectedMidi !== null &&
+      pitchClassOf(p1.prevSoundedExpectedMidi) === pitchClassOf(expectedMidi);
+
+    const entryLeadMs = Math.min(190, Math.round(dur * 0.42));
     const entryWindowStart = ev.expectedMs - entryLeadMs;
-    const entryWindowEnd = Math.min(ev.endMs, ev.expectedMs + Math.max(260, Math.round(dur * 0.55)));
+    const entryWindowEnd = Math.min(ev.endMs, ev.expectedMs + Math.max(280, Math.round(dur * 0.58)));
+    const isInWinningCluster = (f: WeightedVocalFrame): boolean =>
+      Math.abs(
+        signedCentsDistance(f.midiFloat, cluster.centerMidiFloat, allowOctaveEquivalent),
+      ) <= 75;
+
     let detectedEntryMs: number | null = null;
 
     if (isRepeatedPitch) {
-      // Check discrete onset near beat first
       const nearestOnset = adjustedOnsets
         .filter((o) => o.adjustedMs >= entryWindowStart && o.adjustedMs <= entryWindowEnd)
         .sort((a, b) => Math.abs(a.adjustedMs - ev.expectedMs) - Math.abs(b.adjustedMs - ev.expectedMs))[0];
       if (nearestOnset) {
         detectedEntryMs = nearestOnset.adjustedMs;
       } else {
-        // Look for a brief silence gap or vocal articulation dip near ev.expectedMs
         const localFrames = adjustedFrames.filter(
           (f) => f.adjustedMs >= entryWindowStart && f.adjustedMs <= entryWindowEnd,
         );
@@ -1153,51 +1377,64 @@ function evaluateVocalMelodicPerformance(
             detectedEntryMs = localFrames[minIdx + 1].adjustedMs;
           }
         }
-        // Smooth legato repeated note sung right through the beat -> credit clean timing
         if (detectedEntryMs === null) {
           detectedEntryMs = ev.expectedMs;
         }
       }
     } else {
-      // New pitch or entry after rest: find first frame of winning pitch group entering this note
       const searchFrames = adjustedFrames.filter(
         (f) => f.adjustedMs >= entryWindowStart && f.adjustedMs <= entryWindowEnd,
       );
       for (let i = 0; i < searchFrames.length; i++) {
         const f = searchFrames[i];
-        if (groupKeyOf(f.midi) !== winningKey) continue;
-        // Confirm it's genuinely entering (either first frame in window, preceded by silence >= 45ms,
-        // or preceded by a different pitch group)
+        if (!isInWinningCluster(f)) continue;
         if (i === 0) {
-          // Verify there isn't an unbroken stream of this exact same pitch from much earlier
           const earlierSame = adjustedFrames.some(
             (e) =>
               e.adjustedMs >= ev.expectedMs - 340 &&
               e.adjustedMs < entryWindowStart &&
-              groupKeyOf(e.midi) === winningKey,
+              isInWinningCluster(e),
           );
-          if (!earlierSame || ev.index === 0 || prevWasRest) {
+          if (!earlierSame || ev.index === 0 || p1.prevWasRest) {
             detectedEntryMs = f.adjustedMs;
             break;
           }
         } else {
           const prevF = searchFrames[i - 1];
           const gapMs = f.adjustedMs - prevF.adjustedMs;
-          if (gapMs >= 45 || groupKeyOf(prevF.midi) !== winningKey) {
+          if (gapMs >= 45 || !isInWinningCluster(prevF)) {
             detectedEntryMs = f.adjustedMs;
             break;
           }
         }
       }
       if (detectedEntryMs === null) {
-        // Avoid +coreLeadIn (+130ms) late bias by checking from entryWindowStart first
         const earliestInNote = adjustedFrames.find(
           (f) =>
             f.adjustedMs >= entryWindowStart &&
             f.adjustedMs <= coreEnd &&
-            groupKeyOf(f.midi) === winningKey,
+            isInWinningCluster(f),
         );
-        detectedEntryMs = earliestInNote ? earliestInNote.adjustedMs : winningList[0].adjustedMs;
+        detectedEntryMs = earliestInNote ? earliestInNote.adjustedMs : cluster.frames[0].adjustedMs;
+      }
+
+      // Credit preceding consonant attack ("Fa", "Sol", "Si", "Re") up to 130ms before vowel onset
+      // when it lands closer to the beat than the stabilized vowel frame.
+      if (detectedEntryMs > ev.expectedMs + 25) {
+        const vowelEntryMs = detectedEntryMs;
+        const consonantOnset = adjustedOnsets
+          .filter(
+            (o) =>
+              o.adjustedMs >= Math.max(entryWindowStart, vowelEntryMs - 130) &&
+              o.adjustedMs < vowelEntryMs,
+          )
+          .sort((a, b) => Math.abs(a.adjustedMs - ev.expectedMs) - Math.abs(b.adjustedMs - ev.expectedMs))[0];
+        if (
+          consonantOnset &&
+          Math.abs(consonantOnset.adjustedMs - ev.expectedMs) < Math.abs(vowelEntryMs - ev.expectedMs)
+        ) {
+          detectedEntryMs = consonantOnset.adjustedMs;
+        }
       }
     }
 
@@ -1215,15 +1452,15 @@ function evaluateVocalMelodicPerformance(
       perfectCount += 1;
     } else if (absDelta <= VOCAL_GOOD_MS) {
       timingStatus = 'good';
-      timingScore = 82;
+      timingScore = 84;
       goodCount += 1;
     } else if (deltaMs < 0) {
       timingStatus = 'early';
-      timingScore = 52;
+      timingScore = 56;
       earlyCount += 1;
     } else {
       timingStatus = 'late';
-      timingScore = 52;
+      timingScore = 56;
       lateCount += 1;
     }
 
@@ -1255,8 +1492,6 @@ function evaluateVocalMelodicPerformance(
     }
 
     timingScoreSum += timingScore;
-    prevSoundedExpectedMidi = expectedMidi;
-    prevWasRest = false;
 
     beatResults.push({
       expectedIndex: ev.index,
@@ -1271,7 +1506,7 @@ function evaluateVocalMelodicPerformance(
       deltaMs,
       detectedMidi: dominantMidi,
       detectedLabel,
-      centsOff: medianCentsOff,
+      centsOff: displayCentsOff,
       status: finalStatus,
       feedbackLabel,
       timingScore,
@@ -1353,6 +1588,116 @@ function evaluateVocalMelodicPerformance(
     qualifiesForStreak,
     beatResults,
   };
+}
+
+/**
+ * Automatically finds the best constant hardware/Bluetooth latency offset for a vocal
+ * melodic recording. Because a constant shift cannot fix out-of-tune singing or erratic
+ * rhythm, it strictly compensates real device round-trip audio latency on the very first try.
+ */
+export function findBestVocalLatencyEvaluation(
+  exercise: SolfeggioExercise,
+  capturedEvents: CapturedPerformanceEvent[],
+  pitchFrames: CapturedPitchFrame[],
+  options: {
+    inputMode: SolfeggioInputMode;
+    allowOctaveEquivalent?: boolean;
+    currentOffsetMs: number;
+  },
+): { evaluation: SolfeggioEvaluationResult; adoptedOffsetMs: number | null } {
+  const allowOctaveEquivalent = options.allowOctaveEquivalent ?? true;
+  const baseOffset = Math.max(-150, Math.min(280, Math.round(options.currentOffsetMs)));
+  const baseEval = evaluateSolfeggioPerformance(exercise, capturedEvents, {
+    inputMode: options.inputMode,
+    allowOctaveEquivalent,
+    latencyOffsetMs: baseOffset,
+    pitchFrames,
+  });
+
+  if (
+    exercise.courseType !== 'melodic' ||
+    options.inputMode !== 'mic' ||
+    pitchFrames.length < 6 ||
+    (baseEval.overallAccuracyPct >= 96 && baseEval.pitchAccuracyPct === 100)
+  ) {
+    return { evaluation: baseEval, adoptedOffsetMs: null };
+  }
+
+  const candidateOffsets = Array.from(
+    new Set(
+      [
+        baseOffset,
+        -60,
+        0,
+        50,
+        100,
+        150,
+        200,
+        250,
+        280,
+        Math.max(-150, Math.min(280, baseOffset + baseEval.meanSignedDeltaMs)),
+      ].map((v) => Math.max(-150, Math.min(280, Math.round(v)))),
+    ),
+  );
+
+  let bestEval = baseEval;
+  let bestOffset = baseOffset;
+
+  for (const offset of candidateOffsets) {
+    if (offset === baseOffset) continue;
+    const cand = evaluateSolfeggioPerformance(exercise, capturedEvents, {
+      inputMode: options.inputMode,
+      allowOctaveEquivalent,
+      latencyOffsetMs: offset,
+      pitchFrames,
+    });
+    const betterOverall = cand.overallAccuracyPct > bestEval.overallAccuracyPct;
+    const tiedOverallBetterPitch =
+      cand.overallAccuracyPct === bestEval.overallAccuracyPct &&
+      cand.pitchAccuracyPct > bestEval.pitchAccuracyPct;
+    const tiedBothLowerDelta =
+      cand.overallAccuracyPct === bestEval.overallAccuracyPct &&
+      cand.pitchAccuracyPct === bestEval.pitchAccuracyPct &&
+      cand.meanAbsDeltaMs + 10 < bestEval.meanAbsDeltaMs;
+
+    if (betterOverall || tiedOverallBetterPitch || tiedBothLowerDelta) {
+      bestEval = cand;
+      bestOffset = offset;
+    }
+  }
+
+  // Refine finely around winning offset (±25ms) for tight hardware sync
+  if (bestOffset !== baseOffset) {
+    for (const fineDelta of [-25, 25]) {
+      const fineOffset = Math.max(-150, Math.min(280, bestOffset + fineDelta));
+      const cand = evaluateSolfeggioPerformance(exercise, capturedEvents, {
+        inputMode: options.inputMode,
+        allowOctaveEquivalent,
+        latencyOffsetMs: fineOffset,
+        pitchFrames,
+      });
+      if (
+        cand.overallAccuracyPct > bestEval.overallAccuracyPct ||
+        (cand.overallAccuracyPct === bestEval.overallAccuracyPct &&
+          cand.meanAbsDeltaMs + 5 < bestEval.meanAbsDeltaMs)
+      ) {
+        bestEval = cand;
+        bestOffset = fineOffset;
+      }
+    }
+  }
+
+  const significantImprovement =
+    bestEval.pitchAccuracyPct >= 55 &&
+    (bestEval.overallAccuracyPct >= baseEval.overallAccuracyPct + 5 ||
+      (bestEval.pitchAccuracyPct >= baseEval.pitchAccuracyPct + 8 &&
+        bestEval.overallAccuracyPct >= baseEval.overallAccuracyPct));
+
+  if (significantImprovement && Math.abs(bestOffset - baseOffset) >= 20) {
+    return { evaluation: bestEval, adoptedOffsetMs: bestOffset };
+  }
+
+  return { evaluation: baseEval, adoptedOffsetMs: null };
 }
 
 export function evaluateSolfeggioPerformance(

@@ -141,7 +141,7 @@ export function detectPitchYin(
         minTau = tau;
       }
     }
-    if (minVal < Math.min(0.35, yinThreshold + 0.06)) {
+    if (minVal < Math.min(0.36, yinThreshold + 0.08)) {
       bestTau = minTau;
     } else {
       return null;
@@ -149,15 +149,16 @@ export function detectPitchYin(
   }
 
   // 3b. Multi-harmonic fundamental recovery (2x octave AND 3x twelfth):
-  // Only triggers when bestTau is a weak/moderate dip (>0.09 for 2x, >0.14 for 3x)
-  // AND the multiple period is dramatically cleaner, preventing false subharmonic jumps during transients.
-  if (cmndf[bestTau] > 0.09) {
+  // Rescues male/rich voices whose strong vocal formants boost H2 or H3 (which otherwise
+  // causes a false perfect-fifth pitch-class jump), while requiring a clear CMNDF drop
+  // so clean soprano/child fundamentals never jump down to false subharmonics.
+  if (cmndf[bestTau] > 0.08) {
     let chosenTau = bestTau;
-    const checks: { mult: number; minParentDip: number; ratio: number }[] = [
-      { mult: 2, minParentDip: 0.09, ratio: 0.72 },
-      { mult: 3, minParentDip: 0.14, ratio: 0.5 },
+    const checks: { mult: number; minParentDip: number; ratio: number; minDrop: number }[] = [
+      { mult: 2, minParentDip: 0.08, ratio: 0.72, minDrop: 0.025 },
+      { mult: 3, minParentDip: 0.12, ratio: 0.5, minDrop: 0.04 },
     ];
-    for (const { mult, minParentDip, ratio } of checks) {
+    for (const { mult, minParentDip, ratio, minDrop } of checks) {
       if (cmndf[chosenTau] <= minParentDip) continue;
       const center = bestTau * mult;
       if (center > maxLag - 2) continue;
@@ -173,7 +174,10 @@ export function detectPitchYin(
       while (candTau - 1 >= minLag && cmndf[candTau - 1] < cmndf[candTau]) {
         candTau -= 1;
       }
-      if (cmndf[candTau] < cmndf[chosenTau] * ratio) {
+      if (
+        cmndf[candTau] < cmndf[chosenTau] * ratio &&
+        cmndf[chosenTau] - cmndf[candTau] >= minDrop
+      ) {
         chosenTau = candTau;
       }
     }

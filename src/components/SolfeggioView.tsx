@@ -26,6 +26,7 @@ import {
   computeAutoLatencyCompensation,
   computeSolfeggioProgression,
   evaluateSolfeggioPerformance,
+  findBestVocalLatencyEvaluation,
   generateSolfeggioExercise,
   getDefaultModuleForCourse,
   getModulesByCourse,
@@ -746,31 +747,51 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       stopActiveRun();
 
       const effectiveLatency = inputMode === 'mic' ? latencyOffsetMs : audioOutputLatencyMs;
-      let evalResult = evaluateSolfeggioPerformance(exercise, recordedEvents, {
-        inputMode,
-        allowOctaveEquivalent,
-        latencyOffsetMs: effectiveLatency,
-        pitchFrames: recordedPitchFrames,
-      });
-
-      // Automatic silent hardware/Bluetooth latency compensation when steady bias is detected
       const storePatch: Partial<SolfeggioStoreState> = {};
-      const autoOffset = computeAutoLatencyCompensation(evalResult, effectiveLatency);
-      if (autoOffset !== null) {
-        const compensatedEval = evaluateSolfeggioPerformance(exercise, recordedEvents, {
+      let evalResult: SolfeggioEvaluationResult;
+
+      if (exercise.courseType === 'melodic' && inputMode === 'mic' && recordedPitchFrames.length >= 6) {
+        const aligned = findBestVocalLatencyEvaluation(
+          exercise,
+          recordedEvents,
+          recordedPitchFrames,
+          {
+            inputMode,
+            allowOctaveEquivalent,
+            currentOffsetMs: effectiveLatency,
+          },
+        );
+        evalResult = aligned.evaluation;
+        if (aligned.adoptedOffsetMs !== null) {
+          setLatencyOffsetMs(aligned.adoptedOffsetMs);
+          storePatch.micLatencyOffsetMs = aligned.adoptedOffsetMs;
+        }
+      } else {
+        evalResult = evaluateSolfeggioPerformance(exercise, recordedEvents, {
           inputMode,
           allowOctaveEquivalent,
-          latencyOffsetMs: autoOffset,
+          latencyOffsetMs: effectiveLatency,
           pitchFrames: recordedPitchFrames,
         });
-        if (compensatedEval.overallAccuracyPct >= evalResult.overallAccuracyPct) {
-          evalResult = compensatedEval;
-          if (inputMode === 'mic') {
-            setLatencyOffsetMs(autoOffset);
-            storePatch.micLatencyOffsetMs = autoOffset;
-          } else {
-            setAudioOutputLatencyMs(autoOffset);
-            storePatch.audioOutputLatencyMs = autoOffset;
+
+        // Automatic silent hardware/Bluetooth latency compensation when steady bias is detected
+        const autoOffset = computeAutoLatencyCompensation(evalResult, effectiveLatency);
+        if (autoOffset !== null) {
+          const compensatedEval = evaluateSolfeggioPerformance(exercise, recordedEvents, {
+            inputMode,
+            allowOctaveEquivalent,
+            latencyOffsetMs: autoOffset,
+            pitchFrames: recordedPitchFrames,
+          });
+          if (compensatedEval.overallAccuracyPct >= evalResult.overallAccuracyPct) {
+            evalResult = compensatedEval;
+            if (inputMode === 'mic') {
+              setLatencyOffsetMs(autoOffset);
+              storePatch.micLatencyOffsetMs = autoOffset;
+            } else {
+              setAudioOutputLatencyMs(autoOffset);
+              storePatch.audioOutputLatencyMs = autoOffset;
+            }
           }
         }
       }

@@ -41,6 +41,7 @@ import {
   computeAutoLatencyCompensation,
   computeSolfeggioProgression,
   evaluateSolfeggioPerformance,
+  findBestVocalLatencyEvaluation,
   generateSolfeggioExercise,
   inferVocalOctaveShift,
   midiToItalianNoteNameOnly,
@@ -2849,6 +2850,106 @@ async function main() {
     const progBeg = generateDeterministicSequence({ topicId: 'progressioni-armoniche', mode: 'quiz', skillLevel: 'beginner', count: 60, seed: 303 });
     for (const q of progBeg) {
       assert.ok(!q.options.some((o) => /i–VII–VI–V|I–VIm–IV–V|I–IV–ii–V/.test(o)), `Advanced progression leaked into beginner (${q.id}): ${q.options.join(', ')}`);
+    }
+  });
+
+  await runTest('Vocal melodic evaluator tolerates natural vibrato boundary crossing, a-cappella drift, legato carry-over & +210ms latency while rejecting real wrong notes', () => {
+    const exM1 = generateSolfeggioExercise({ moduleId: 'melodico-1', seed: 101, bpm: 72 });
+    const sounded = exM1.events.filter((e) => e.requiresOnset && e.expectedMidi !== null);
+
+    // Helper: generate realistic pitch frame from continuous float MIDI (simulating YIN integer rounding!)
+    const makeFrame = (timestampMs: number, midiFloat: number, clarity = 0.82, rms = 0.03): CapturedPitchFrame => {
+      const rounded = Math.round(midiFloat);
+      const centsOff = Math.round((midiFloat - rounded) * 100);
+      return {
+        timestampMs,
+        midi: rounded,
+        frequencyHz: 440 * Math.pow(2, (midiFloat - 69) / 12),
+        centsOff,
+        clarity,
+        rms,
+      };
+    };
+
+    // 1. Vibrato centered +38c crossing the ±50c semitone boundary (+10c..+66c) -> 100% pitch accuracy
+    const vibFrames: CapturedPitchFrame[] = [];
+    for (const ev of sounded) {
+      for (let t = ev.expectedMs + 60; t <= ev.endMs - 60; t += 20) {
+        const vibSemis = (38 + 28 * Math.sin((t / 1000) * 2 * Math.PI * 5.5)) / 100;
+        vibFrames.push(makeFrame(t, (ev.expectedMidi as number) - 12 + vibSemis));
+      }
+    }
+    const vibEval = evaluateSolfeggioPerformance(exM1, [], {
+      inputMode: 'mic',
+      allowOctaveEquivalent: true,
+      latencyOffsetMs: 0,
+      pitchFrames: vibFrames,
+    });
+    assert.equal(vibEval.pitchAccuracyPct, 100, `Expected 100% pitch with boundary-crossing vibrato, got ${vibEval.pitchAccuracyPct}%`);
+    assert.ok(vibEval.overallAccuracyPct >= 95, `Expected >=95% overall with boundary-crossing vibrato, got ${vibEval.overallAccuracyPct}%`);
+
+    // 2. A-cappella global drift (-32c flat, with major thirds at -54c just intonation) -> 100% pitch,
+    //    EXCEPT when one note is genuinely wrong by +1 semitone (+100c) -> strictly caught!
+    const driftFrames: CapturedPitchFrame[] = [];
+    const driftWrongFrames: CapturedPitchFrame[] = [];
+    sounded.forEach((ev, idx) => {
+      const baseMidi = (ev.expectedMidi as number) - 12;
+      const pc = ((baseMidi % 12) + 12) % 12;
+      const offsetSemis = pc === 4 ? -0.54 : -0.32;
+      for (let t = ev.expectedMs + 55; t <= ev.endMs - 65; t += 20) {
+        driftFrames.push(makeFrame(t, baseMidi + offsetSemis));
+        // On note #2, sing a genuine wrong semitone (+1.00 semi)
+        driftWrongFrames.push(makeFrame(t, idx === 2 ? baseMidi + 1.0 : baseMidi + offsetSemis));
+      }
+    });
+    const driftEval = evaluateSolfeggioPerformance(exM1, [], {
+      inputMode: 'mic',
+      allowOctaveEquivalent: true,
+      latencyOffsetMs: 0,
+      pitchFrames: driftFrames,
+    });
+    assert.equal(driftEval.pitchAccuracyPct, 100, `Expected 100% pitch under -32c/-54c a-cappella drift, got ${driftEval.pitchAccuracyPct}%`);
+
+    const driftWrongEval = evaluateSolfeggioPerformance(exM1, [], {
+      inputMode: 'mic',
+      allowOctaveEquivalent: true,
+      latencyOffsetMs: 0,
+      pitchFrames: driftWrongFrames,
+    });
+    assert.equal(driftWrongEval.wrongPitchCount, 1, `Expected genuine +1 semitone mistake to be caught (wrongPitchCount=1), got ${driftWrongEval.wrongPitchCount}`);
+
+    // 3. Uncalibrated +210ms device/Bluetooth latency on M3 (with eighth notes!) recovered automatically
+    const exM3 = generateSolfeggioExercise({ moduleId: 'melodico-3', seed: 404, bpm: 74 });
+    const delayedFrames: CapturedPitchFrame[] = [];
+    for (const ev of exM3.events) {
+      if (!ev.requiresOnset || ev.expectedMidi === null) continue;
+      for (let t = ev.expectedMs + 45; t <= ev.endMs - 50; t += 20) {
+        delayedFrames.push(makeFrame(t + 210, ev.expectedMidi - 12 + 0.12));
+      }
+    }
+    const aligned = findBestVocalLatencyEvaluation(exM3, [], delayedFrames, {
+      inputMode: 'mic',
+      allowOctaveEquivalent: true,
+      currentOffsetMs: 0,
+    });
+    assert.ok(aligned.adoptedOffsetMs !== null && aligned.adoptedOffsetMs >= 160, `Expected auto latency alignment near +210ms, got ${aligned.adoptedOffsetMs}`);
+    assert.ok(aligned.evaluation.pitchAccuracyPct >= 95, `Expected >=95% pitch after auto latency alignment, got ${aligned.evaluation.pitchAccuracyPct}%`);
+    assert.ok(aligned.evaluation.overallAccuracyPct >= 92, `Expected >=92% overall after auto latency alignment, got ${aligned.evaluation.overallAccuracyPct}%`);
+
+    // 4. Strong H3 formant on male baritone C3 (130.8Hz) & E3 (164.8Hz) recovers true fundamental without jumping a 5th
+    const sr = 48000;
+    for (const [label, hz, expPc] of [
+      ['Baritone C3 dominant H3', 130.81, 0],
+      ['Baritone E3 dominant H3', 164.81, 4],
+    ] as const) {
+      const buf = new Float32Array(4096);
+      for (let i = 0; i < buf.length; i++) {
+        const ph = (2 * Math.PI * hz * i) / sr;
+        buf[i] = (0.18 * Math.sin(ph) + 0.35 * Math.sin(2 * ph) + 1.0 * Math.sin(3 * ph) + 0.3 * Math.sin(4 * ph)) * 0.08;
+      }
+      const res = detectPitchYin(buf, sr);
+      assert.ok(res !== null, `YIN returned null for ${label}`);
+      assert.equal(((res.midi % 12) + 12) % 12, expPc, `Expected pitch class ${expPc} for ${label}, got ${res.noteLabel} (${res.frequencyHz} Hz)`);
     }
   });
 
