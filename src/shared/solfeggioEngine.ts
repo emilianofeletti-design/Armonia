@@ -13,6 +13,7 @@ import type {
   SolfeggioExercise,
   SolfeggioFigureDuration,
   SolfeggioInputMode,
+  SolfeggioMasteryQualification,
   SolfeggioModuleDef,
   SolfeggioModuleId,
   SolfeggioModuleMastery,
@@ -42,7 +43,10 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
     timeSignatures: [{ numerator: 4, denominator: 4 }],
     prerequisiteModuleId: null,
     unlockMinAccuracyPct: 0,
+    unlockMinPitchAccuracyPct: 0,
     unlockMaxMeanDeltaMs: 999,
+    unlockRequiredPasses: 0,
+    unlockMinBpm: 64,
   },
   {
     id: 'ritmico-2',
@@ -54,7 +58,7 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
     description:
       'Controlla la divisione binaria del battito alternando semiminime, coppie di crome e pause improvvise sul battere o sul levare.',
     focusSummary: '4/4 & 2/4 · Crome, pause di quarto e attacchi in levare',
-    defaultBars: 4,
+    defaultBars: 5,
     defaultAnchorBars: 0,
     defaultBpm: 74,
     minBpm: 52,
@@ -64,8 +68,11 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
       { numerator: 2, denominator: 4 },
     ],
     prerequisiteModuleId: 'ritmico-1',
-    unlockMinAccuracyPct: 75,
-    unlockMaxMeanDeltaMs: 130,
+    unlockMinAccuracyPct: 80,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 115,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 66,
   },
   {
     id: 'ritmico-3',
@@ -77,7 +84,7 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
     description:
       'Padroneggia la cadenza ternaria in 3/4, il prolungamento del punto di valore (minima e semiminima col punto) e le legature tra battiti.',
     focusSummary: '3/4 & 4/4 · Note puntate, pause puntate e legature',
-    defaultBars: 4,
+    defaultBars: 6,
     defaultAnchorBars: 0,
     defaultBpm: 74,
     minBpm: 52,
@@ -87,8 +94,11 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
       { numerator: 4, denominator: 4 },
     ],
     prerequisiteModuleId: 'ritmico-2',
-    unlockMinAccuracyPct: 75,
-    unlockMaxMeanDeltaMs: 120,
+    unlockMinAccuracyPct: 82,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 105,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 68,
   },
   {
     id: 'ritmico-4',
@@ -100,7 +110,7 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
     description:
       'Affronta le figure ritmiche avanzate del repertorio: terzine di crome, quartine di semicrome, sincopi e andamento composto in 6/8.',
     focusSummary: '4/4 & 6/8 · Terzine, semicrome, sincopi',
-    defaultBars: 4,
+    defaultBars: 6,
     defaultAnchorBars: 0,
     defaultBpm: 76,
     minBpm: 55,
@@ -110,8 +120,11 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
       { numerator: 6, denominator: 8 },
     ],
     prerequisiteModuleId: 'ritmico-3',
-    unlockMinAccuracyPct: 75,
-    unlockMaxMeanDeltaMs: 110,
+    unlockMinAccuracyPct: 85,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 95,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 70,
   },
 
   // ── 02. PERCORSO MELODICO ─────────────────────────────────────────────────
@@ -133,7 +146,10 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
     timeSignatures: [{ numerator: 4, denominator: 4 }],
     prerequisiteModuleId: null,
     unlockMinAccuracyPct: 0,
+    unlockMinPitchAccuracyPct: 0,
     unlockMaxMeanDeltaMs: 999,
+    unlockRequiredPasses: 0,
+    unlockMinBpm: 62,
   },
   {
     id: 'melodico-2',
@@ -144,7 +160,7 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
     subtitle: 'Scala di Do maggiore, salti di 3ª/5ª e pause',
     description:
       'Estendi la lettura su tutta l’ottava centrale combinando gradi congiunti, arpeggi sulla triade di Do e nota di riferimento ogni 2 misure.',
-    focusSummary: '4/4 · Do4–Do5 · Appoggio ogni 2 misure',
+    focusSummary: '4/4 · Do4–Do5 · Salti di 3ª/5ª e pause',
     defaultBars: 6,
     defaultAnchorBars: 2,
     defaultBpm: 72,
@@ -152,8 +168,11 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
     maxBpm: 104,
     timeSignatures: [{ numerator: 4, denominator: 4 }],
     prerequisiteModuleId: 'melodico-1',
-    unlockMinAccuracyPct: 75,
-    unlockMaxMeanDeltaMs: 135,
+    unlockMinAccuracyPct: 80,
+    unlockMinPitchAccuracyPct: 80,
+    unlockMaxMeanDeltaMs: 145,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 66,
   },
   {
     id: 'melodico-3',
@@ -164,7 +183,7 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
     subtitle: 'Fa♯, Si♭, salti di 4ª/6ª e appoggio ogni 4 misure',
     description:
       'Intona con sicurezza le alterazioni delle tonalità vicine (Sol e Fa maggiore) su 8 battute con verifica tonale ogni 4 misure.',
-    focusSummary: '3/4 & 4/4 · Fa♯4, Si♭4 · Appoggio ogni 4 misure',
+    focusSummary: '3/4 & 4/4 · Fa♯4, Si♭4 · Crome e salti di 4ª/6ª',
     defaultBars: 8,
     defaultAnchorBars: 4,
     defaultBpm: 72,
@@ -175,8 +194,11 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
       { numerator: 3, denominator: 4 },
     ],
     prerequisiteModuleId: 'melodico-2',
-    unlockMinAccuracyPct: 75,
-    unlockMaxMeanDeltaMs: 125,
+    unlockMinAccuracyPct: 82,
+    unlockMinPitchAccuracyPct: 82,
+    unlockMaxMeanDeltaMs: 135,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 66,
   },
   {
     id: 'melodico-4',
@@ -198,8 +220,11 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
       { numerator: 6, denominator: 8 },
     ],
     prerequisiteModuleId: 'melodico-3',
-    unlockMinAccuracyPct: 75,
-    unlockMaxMeanDeltaMs: 115,
+    unlockMinAccuracyPct: 85,
+    unlockMinPitchAccuracyPct: 85,
+    unlockMaxMeanDeltaMs: 125,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 70,
   },
 ];
 
@@ -598,49 +623,66 @@ function ensureAtLeastOneSoundedNote(atoms: RhythmicAtomSpec[]): RhythmicAtomSpe
   return atoms.map((a, idx) => (idx === 0 ? { ...a, isRest: false, isTiedContinuation: false } : a));
 }
 
-function getMelodicPitchPool(moduleId: SolfeggioModuleId, rng: () => number): { pool: number[]; tonic: number } {
+function getMelodicPitchPool(
+  moduleId: SolfeggioModuleId,
+  variantIndex: number,
+): { pool: number[]; tonic: number; featuredAccidentalMidi?: number } {
   if (moduleId === 'melodico-1') {
-    return { pool: [60, 62, 64, 65, 67], tonic: 60 }; // C4..G4
+    return { pool: [60, 62, 64, 65, 67], tonic: 60 }; // C4..G4 pentachord
   }
   if (moduleId === 'melodico-2') {
-    return { pool: [60, 62, 64, 65, 67, 69, 71, 72], tonic: 60 }; // C4..C5
+    return { pool: [60, 62, 64, 65, 67, 69, 71, 72], tonic: 60 }; // Full C4..C5 octave
   }
   if (moduleId === 'melodico-3') {
-    // Rotate cleanly between C major, F major (Bb4), and G major (F#4)
-    const variant = Math.floor(rng() * 3);
-    if (variant === 0) {
-      return { pool: [67, 69, 71, 72, 74, 76], tonic: 67 }; // G major upper/lower: G4..E5 (actually add F#4 below: [66, 67, 69, 71, 72, 74])
+    // Strictly alternate tonalities WITH genuine accidentals: G major (Fa#4=66) and F major (Sib4=70)
+    if (variantIndex % 2 === 0) {
+      return {
+        pool: [62, 64, 66, 67, 69, 71, 72, 74],
+        tonic: 67,
+        featuredAccidentalMidi: 66, // Fa#4
+      };
     }
-    if (variant === 1) {
-      return { pool: [65, 67, 69, 70, 72, 74], tonic: 65 }; // F major F4..D5 with Bb4 (70)
-    }
-    return { pool: [62, 64, 66, 67, 69, 71, 72], tonic: 67 }; // D4..C5 with F#4 (66)
+    return {
+      pool: [65, 67, 69, 70, 72, 74, 76],
+      tonic: 65,
+      featuredAccidentalMidi: 70, // Sib4
+    };
   }
-  // melodico-4
-  const variant = Math.floor(rng() * 3);
-  if (variant === 0) {
-    return { pool: [60, 62, 64, 65, 67, 69, 71, 72, 74, 76], tonic: 60 }; // C4..E5
+  // melodico-4: full wide tessitura (Do4..Mi5) rotating C major, F major (Sib4), G major (Fa#4)
+  const modVar = ((variantIndex % 3) + 3) % 3;
+  if (modVar === 0) {
+    return { pool: [60, 62, 64, 65, 67, 69, 71, 72, 74, 76], tonic: 60 };
   }
-  if (variant === 1) {
-    return { pool: [65, 67, 69, 70, 72, 74, 76], tonic: 65 }; // F4..E5 w/ Bb4
+  if (modVar === 1) {
+    return {
+      pool: [62, 64, 65, 67, 69, 70, 72, 74, 76],
+      tonic: 65,
+      featuredAccidentalMidi: 70,
+    };
   }
-  return { pool: [62, 64, 66, 67, 69, 71, 72, 74], tonic: 67 }; // D4..D5 w/ F#4
+  return {
+    pool: [62, 64, 66, 67, 69, 71, 72, 74, 76],
+    tonic: 67,
+    featuredAccidentalMidi: 66,
+  };
 }
 
 function chooseNextMelodicMidi(
   moduleId: SolfeggioModuleId,
   pool: number[],
   prevMidi: number,
-  isFirstNote: boolean,
-  isLastSoundedNote: boolean,
+  soundedIndex: number,
+  totalSounded: number,
   tonic: number,
   rng: () => number,
+  featuredAccidentalMidi?: number,
 ): number {
-  if (isFirstNote || isLastSoundedNote) {
+  if (soundedIndex === 0 || soundedIndex === totalSounded - 1) {
     return tonic;
   }
   const prevIdx = pool.indexOf(prevMidi);
-  const currentIdx = prevIdx >= 0 ? prevIdx : 0;
+  const currentIdx = prevIdx >= 0 ? prevIdx : Math.max(0, pool.indexOf(tonic));
+  const progress = soundedIndex / Math.max(1, totalSounded - 1);
 
   if (moduleId === 'melodico-1') {
     // Strictly stepwise motion (-1, 0, +1 index in pentachord)
@@ -651,19 +693,149 @@ function chooseNextMelodicMidi(
   }
 
   if (moduleId === 'melodico-2') {
-    // Mostly stepwise (70%), occasional 3rd/4th (25%), triad anchor (5%)
-    const deltaChoices = [-2, -1, -1, 1, 1, 2];
+    // Arch contour across FULL C4–C5 octave: climb smoothly toward La4–Do5 in middle, cadence back to Do4
+    const ascendingBias = progress < 0.58;
+    const deltaChoices = ascendingBias
+      ? [-1, 1, 1, 2, 2, 3, -2, 4] // includes 3rds, 4ths, 5ths and reaches upper octave reliably
+      : [-3, -2, -2, -1, -1, 1, 2, -4];
     const d = deltaChoices[Math.floor(rng() * deltaChoices.length)];
-    const nextIdx = Math.max(0, Math.min(pool.length - 1, currentIdx + d));
+    let nextIdx = Math.max(0, Math.min(pool.length - 1, currentIdx + d));
+    // Avoid stagnating on identical pitch consecutively in M2
+    if (nextIdx === currentIdx) {
+      nextIdx = currentIdx < pool.length - 1 ? currentIdx + 1 : currentIdx - 1;
+    }
     return pool[nextIdx];
   }
 
-  // melodico-3 & melodico-4: stepwise + leaps up to 5th/6th in pool
-  const deltaChoices =
-    moduleId === 'melodico-3' ? [-2, -1, -1, 1, 1, 2, -3, 3] : [-3, -2, -1, 1, 2, 3, -4, 4];
+  if (moduleId === 'melodico-3') {
+    // Guide melodic line naturally through featured accidental (Fa#4 or Sib4) and include 4th/5th/6th leaps
+    if (featuredAccidentalMidi !== undefined) {
+      const accIdx = pool.indexOf(featuredAccidentalMidi);
+      if (accIdx >= 0 && Math.abs(accIdx - currentIdx) <= 2 && accIdx !== currentIdx && rng() < 0.42) {
+        return featuredAccidentalMidi;
+      }
+    }
+    const deltaChoices = [-3, -2, -1, 1, 2, 3, -4, 4, -5];
+    const d = deltaChoices[Math.floor(rng() * deltaChoices.length)];
+    let nextIdx = Math.max(0, Math.min(pool.length - 1, currentIdx + d));
+    if (nextIdx === currentIdx) {
+      nextIdx = currentIdx < pool.length - 1 ? currentIdx + 1 : currentIdx - 1;
+    }
+    return pool[nextIdx];
+  }
+
+  // melodico-4: expressive wide harmonic range (Do4–Mi5) with genuine 4th/5th/6th leaps
+  const ascendingBias = progress < 0.52;
+  const deltaChoices = ascendingBias
+    ? [-2, -1, 1, 2, 3, 4, 5, -3]
+    : [-5, -4, -3, -2, -1, 1, 2, 3];
   const d = deltaChoices[Math.floor(rng() * deltaChoices.length)];
-  const nextIdx = Math.max(0, Math.min(pool.length - 1, currentIdx + d));
+  let nextIdx = Math.max(0, Math.min(pool.length - 1, currentIdx + d));
+  if (nextIdx === currentIdx) {
+    nextIdx = currentIdx < pool.length - 1 ? currentIdx + 1 : currentIdx - 1;
+  }
   return pool[nextIdx];
+}
+
+/**
+ * Guarantees every generated exercise strictly practices the target skills of its level
+ * (e.g., M2 NEVER looks like an M1 pentachord exercise; R2 ALWAYS includes eighth subdivisions, etc.).
+ */
+function meetsModulePedagogicalCriteria(
+  moduleId: SolfeggioModuleId,
+  events: ExpectedBeatEvent[],
+  ts: TimeSignatureSpec,
+): boolean {
+  const sounded = events.filter((e) => e.requiresOnset && e.expectedMidi !== null);
+  const rests = events.filter((e) => e.isRest);
+  const ties = events.filter((e) => e.isTiedContinuation);
+  const eighths = sounded.filter((e) => e.figureDuration === 8 && !e.tupletNumerator);
+  const dotted = events.filter((e) => e.dots === 1 && !e.isRest);
+  const triplets = sounded.filter((e) => e.tupletNumerator === 3);
+  const sixteenths = sounded.filter((e) => e.figureDuration === 16);
+
+  if (sounded.length < 4) return false;
+
+  if (moduleId === 'ritmico-1') {
+    const distinctDurations = new Set(sounded.map((e) => e.figureDuration));
+    return distinctDurations.size >= 2 && rests.length >= 1;
+  }
+
+  if (moduleId === 'ritmico-2') {
+    // Must genuinely test eighth-note subdivisions & rests/offbeats (never plain R1 quarters/halves)
+    const hasOffbeat = sounded.some((e) => Math.abs((e.beatInBar % 1) - 0.5) < 0.08);
+    return eighths.length >= 4 && hasOffbeat && rests.length >= 1;
+  }
+
+  if (moduleId === 'ritmico-3') {
+    // Must genuinely test dotted rhythms AND ties (or ternary 3/4 dotted figures)
+    if (ts.numerator === 3) {
+      return dotted.length >= 2 && (ties.length >= 1 || eighths.length >= 2);
+    }
+    return dotted.length >= 2 && ties.length >= 1;
+  }
+
+  if (moduleId === 'ritmico-4') {
+    if (ts.numerator === 6 && ts.denominator === 8) {
+      const hasEighthQuarter = events.some(
+        (e, idx) =>
+          !e.isRest &&
+          e.figureDuration === 8 &&
+          idx + 1 < events.length &&
+          !events[idx + 1].isRest &&
+          events[idx + 1].figureDuration === 4 &&
+          events[idx + 1].barIndex === e.barIndex,
+      );
+      return eighths.length >= 4 && dotted.length >= 2 && hasEighthQuarter;
+    }
+    const hasSyncopation = events.some(
+      (e, idx) =>
+        !e.isRest &&
+        e.figureDuration === 8 &&
+        idx + 2 < events.length &&
+        !events[idx + 1].isRest &&
+        events[idx + 1].figureDuration === 4 &&
+        !events[idx + 2].isRest &&
+        events[idx + 2].figureDuration === 8,
+    );
+    return triplets.length >= 3 && sixteenths.length >= 4 && hasSyncopation;
+  }
+
+  // Melodic checks
+  const midis = sounded.map((e) => e.expectedMidi as number);
+  const minMidi = Math.min(...midis);
+  const maxMidi = Math.max(...midis);
+  let leaps3rdOrMore = 0;
+  let leaps4thOrMore = 0;
+  for (let i = 1; i < midis.length; i++) {
+    const gap = Math.abs(midis[i] - midis[i - 1]);
+    if (gap >= 3) leaps3rdOrMore += 1;
+    if (gap >= 5) leaps4thOrMore += 1;
+  }
+
+  if (moduleId === 'melodico-1') {
+    const distinctPitches = new Set(midis);
+    return distinctPitches.size >= 3 && maxMidi <= 67 && minMidi >= 60;
+  }
+
+  if (moduleId === 'melodico-2') {
+    // Must break out of M1's Do4–Sol4 pentachord into La4/Si4/Do5, include leaps of 3rd+, AND at least 1 rest
+    const upperOctaveNotes = midis.filter((m) => m >= 69).length;
+    return upperOctaveNotes >= 3 && leaps3rdOrMore >= 2 && rests.length >= 1;
+  }
+
+  if (moduleId === 'melodico-3') {
+    // Must contain genuine accidentals (Fa#4=66 or Sib4=70), melodic eighth-notes, and 4th+ leaps
+    const accidentalHits = midis.filter((m) => m === 66 || m === 70).length;
+    return accidentalHits >= 2 && eighths.length >= 4 && leaps4thOrMore >= 1;
+  }
+
+  // melodico-4: wide tessitura reaching Re5/Mi5 (>=74), span >= 10 semitones, wide harmonic leaps, dotted or 6/8 rhythm
+  const rhythmicComplexityOk =
+    ts.numerator === 6 && ts.denominator === 8
+      ? eighths.length >= 4 && dotted.length >= 2
+      : dotted.length >= 2 && eighths.length >= 4;
+  return maxMidi >= 74 && maxMidi - minMidi >= 10 && leaps4thOrMore >= 2 && rhythmicComplexityOk;
 }
 
 function formatAlphaTexAtom(
@@ -692,28 +864,29 @@ export interface GenerateSolfeggioParams {
   barsCount?: number;
 }
 
-/**
- * Deterministically builds both a valid AlphaTex score string and the canonical
- * ExpectedBeatEvent[] millisecond timeline from a single intermediate sequence.
- */
-export function generateSolfeggioExercise(params: GenerateSolfeggioParams): SolfeggioExercise {
-  const mod = SOLFEGGIO_MODULE_MAP[params.moduleId] ?? SOLFEGGIO_MODULES[0];
-  const seed = Math.abs(Math.floor(params.seed)) || 101;
-  const rng = createSeededRng(seed);
-  const bpm = Math.max(mod.minBpm, Math.min(mod.maxBpm, Math.round(params.bpm ?? mod.defaultBpm)));
-  const barsCount = Math.max(2, Math.min(8, Math.round(params.barsCount ?? mod.defaultBars)));
+function buildSolfeggioCandidate(
+  mod: SolfeggioModuleDef,
+  baseSeed: number,
+  attemptOffset: number,
+  bpm: number,
+  barsCount: number,
+): SolfeggioExercise {
+  const derivedSeed = (baseSeed + attemptOffset * 7919) >>> 0 || 101;
+  const rng = createSeededRng(derivedSeed);
 
-  const tsIndex = Math.floor(rng() * mod.timeSignatures.length);
+  // Rotate time signatures deterministically with baseSeed so consecutive "Nuovo spartito" runs vary meters
+  const tsIndex = Math.abs(baseSeed) % mod.timeSignatures.length;
   const timeSignature = mod.timeSignatures[tsIndex] ?? mod.timeSignatures[0];
 
   const isCompound = timeSignature.numerator === 6 && timeSignature.denominator === 8;
   const msPerQuarter = 60000 / bpm;
   const ticksToMs = (ticks: number): number => (ticks / TICKS_PER_QUARTER) * msPerQuarter;
 
-  const { pool: pitchPool, tonic } =
+  const pitchMeta =
     mod.courseType === 'melodic'
-      ? getMelodicPitchPool(mod.id, rng)
-      : { pool: [71], tonic: 71 };
+      ? getMelodicPitchPool(mod.id, Math.abs(baseSeed) + attemptOffset)
+      : { pool: [71], tonic: 71, featuredAccidentalMidi: undefined };
+  const { pool: pitchPool, tonic, featuredAccidentalMidi } = pitchMeta;
 
   // Build bars of atoms first
   const barsAtoms: RhythmicAtomSpec[][] = [];
@@ -762,16 +935,15 @@ export function generateSolfeggioExercise(params: GenerateSolfeggioParams): Solf
         } else if (isTiedContinuation) {
           midi = prevMidi;
         } else {
-          const isFirst = soundedCounter === 0;
-          const isLast = soundedCounter === totalSoundedIndices - 1;
           midi = chooseNextMelodicMidi(
             mod.id,
             pitchPool,
             prevMidi,
-            isFirst,
-            isLast,
+            soundedCounter,
+            totalSoundedIndices,
             tonic,
             rng,
+            featuredAccidentalMidi,
           );
           prevMidi = midi;
           soundedCounter += 1;
@@ -832,10 +1004,10 @@ export function generateSolfeggioExercise(params: GenerateSolfeggioParams): Solf
   const firstOnset = events.find((e) => e.requiresOnset && e.expectedMidi !== null);
 
   return {
-    id: `solf_${mod.id}_${seed}_${bpm}`,
+    id: `solf_${mod.id}_${baseSeed}_${bpm}`,
     moduleId: mod.id,
     courseType: mod.courseType,
-    seed,
+    seed: baseSeed,
     bpm,
     barsCount,
     timeSignature,
@@ -849,6 +1021,28 @@ export function generateSolfeggioExercise(params: GenerateSolfeggioParams): Solf
     events,
     soundedEventsCount: events.filter((e) => e.requiresOnset).length,
   };
+}
+
+/**
+ * Deterministically builds both a valid AlphaTex score string and the canonical
+ * ExpectedBeatEvent[] millisecond timeline while enforcing strict level-authentic criteria
+ * so higher modules never collapse into lower-level exercises.
+ */
+export function generateSolfeggioExercise(params: GenerateSolfeggioParams): SolfeggioExercise {
+  const mod = SOLFEGGIO_MODULE_MAP[params.moduleId] ?? SOLFEGGIO_MODULES[0];
+  const seed = Math.abs(Math.floor(params.seed)) || 101;
+  const bpm = Math.max(mod.minBpm, Math.min(mod.maxBpm, Math.round(params.bpm ?? mod.defaultBpm)));
+  const barsCount = Math.max(2, Math.min(8, Math.round(params.barsCount ?? mod.defaultBars)));
+
+  let fallback: SolfeggioExercise | null = null;
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const candidate = buildSolfeggioCandidate(mod, seed, attempt, bpm, barsCount);
+    if (!fallback) fallback = candidate;
+    if (meetsModulePedagogicalCriteria(mod.id, candidate.events, candidate.timeSignature)) {
+      return candidate;
+    }
+  }
+  return fallback!;
 }
 
 // ── Deterministic Matching & Evaluation Engine ────────────────────────────────
@@ -2141,7 +2335,112 @@ export function computeAutoLatencyCompensation(
   return proposed;
 }
 
-/** Computes progressive module unlocks per course based on accuracy & timing stability. */
+/**
+ * Canonical score key ignoring tempo so changing BPM on the exact same sheet music
+ * cannot double-count as a distinct sight-reading consolidation pass.
+ */
+export function getCanonicalScoreKey(exerciseId: string): string {
+  const parts = exerciseId.split('_');
+  if (parts.length >= 4 && parts[0] === 'solf') {
+    return `${parts[1]}_${parts[2]}`;
+  }
+  return exerciseId;
+}
+
+/**
+ * Returns the exact consolidation standard required inside `moduleId` to prove mastery
+ * (matching the next module's unlock bar, or strict mastery standard on the final level).
+ */
+export function getModuleConsolidationTarget(moduleId: SolfeggioModuleId): {
+  requiredAccuracyPct: number;
+  requiredPitchAccuracyPct: number;
+  maxMeanDeltaMs: number;
+  requiredPasses: number;
+  requiredMinBpm: number;
+} {
+  const mod = SOLFEGGIO_MODULE_MAP[moduleId];
+  const nextMod = SOLFEGGIO_MODULES.find((m) => m.prerequisiteModuleId === moduleId);
+  if (nextMod) {
+    return {
+      requiredAccuracyPct: nextMod.unlockMinAccuracyPct,
+      requiredPitchAccuracyPct: nextMod.unlockMinPitchAccuracyPct,
+      maxMeanDeltaMs: nextMod.unlockMaxMeanDeltaMs,
+      requiredPasses: nextMod.unlockRequiredPasses,
+      requiredMinBpm: mod.unlockMinBpm,
+    };
+  }
+  // Final module (R4 / M4) consolidation benchmark
+  return {
+    requiredAccuracyPct: 85,
+    requiredPitchAccuracyPct: mod.courseType === 'melodic' ? 85 : 0,
+    maxMeanDeltaMs: mod.courseType === 'melodic' ? 120 : 95,
+    requiredPasses: 5,
+    requiredMinBpm: mod.unlockMinBpm,
+  };
+}
+
+/**
+ * Single source of truth determining whether a completed Solfeggio performance genuinely
+ * consolidates the current level (joint accuracy + timing + melodic pitch + target tempo +
+ * continuous guide OFF + distinct sight-reading score).
+ */
+export function evaluateSolfeggioQualification(
+  evaluation: SolfeggioEvaluationResult,
+  options: {
+    guideEnabled: boolean;
+    existingQualifiedExerciseIds?: string[];
+  },
+): SolfeggioMasteryQualification {
+  const target = getModuleConsolidationTarget(evaluation.moduleId);
+  const scoreKey = getCanonicalScoreKey(evaluation.exerciseId);
+  const existingKeys = new Set(
+    (options.existingQualifiedExerciseIds ?? []).map((id) => getCanonicalScoreKey(id)),
+  );
+  const isNewDistinctScore = !existingKeys.has(scoreKey);
+
+  const reasons: string[] = [];
+
+  if (options.guideEnabled) {
+    reasons.push('Disattiva la Guida continua per convalidare la prova in autonomia.');
+  }
+  if (evaluation.bpm < target.requiredMinBpm) {
+    reasons.push(`Porta il tempo ad almeno ${target.requiredMinBpm} BPM (eseguito a ${evaluation.bpm} BPM).`);
+  }
+  if (evaluation.overallAccuracyPct < target.requiredAccuracyPct) {
+    reasons.push(
+      `Serve almeno il ${target.requiredAccuracyPct}% di punteggio totale (ottenuto ${evaluation.overallAccuracyPct}%).`,
+    );
+  }
+  if (
+    evaluation.courseType === 'melodic' &&
+    evaluation.pitchAccuracyPct < target.requiredPitchAccuracyPct
+  ) {
+    reasons.push(
+      `Serve almeno il ${target.requiredPitchAccuracyPct}% di intonazione (ottenuto ${evaluation.pitchAccuracyPct}%).`,
+    );
+  }
+  if (evaluation.meanAbsDeltaMs > target.maxMeanDeltaMs) {
+    reasons.push(
+      `Mantieni lo scarto medio entro ±${target.maxMeanDeltaMs}ms (ottenuto ±${evaluation.meanAbsDeltaMs}ms).`,
+    );
+  }
+  if (reasons.length === 0 && !isNewDistinctScore) {
+    reasons.push('Questo spartito è già stato convalidato: premi «Nuovo spartito» per la prova successiva.');
+  }
+
+  return {
+    qualified: reasons.length === 0 && isNewDistinctScore,
+    isNewDistinctScore,
+    reasons,
+    requiredAccuracyPct: target.requiredAccuracyPct,
+    requiredPitchAccuracyPct: target.requiredPitchAccuracyPct,
+    maxMeanDeltaMs: target.maxMeanDeltaMs,
+    requiredMinBpm: target.requiredMinBpm,
+    requiredPasses: target.requiredPasses,
+  };
+}
+
+/** Computes progressive module unlocks per course requiring real multi-score consolidation. */
 export function computeSolfeggioProgression(
   masteryMap: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>,
 ): Record<SolfeggioModuleId, SolfeggioModuleProgression> {
@@ -2149,33 +2448,56 @@ export function computeSolfeggioProgression(
 
   for (const mod of SOLFEGGIO_MODULES) {
     const mastery = masteryMap[mod.id] ?? null;
+    const ownTarget = getModuleConsolidationTarget(mod.id);
+    const ownQualifiedPasses = mastery?.qualifiedPasses ?? 0;
+
     if (!mod.prerequisiteModuleId) {
       result[mod.id] = {
         module: mod,
         unlocked: true,
         lockReason: '',
         mastery,
+        qualifiedPasses: ownQualifiedPasses,
+        requiredPasses: ownTarget.requiredPasses,
+        consolidated: ownQualifiedPasses >= ownTarget.requiredPasses,
+        prereqQualifiedPasses: 0,
+        prereqRequiredPasses: 0,
       };
       continue;
     }
 
     const prereqDef = SOLFEGGIO_MODULE_MAP[mod.prerequisiteModuleId];
     const prereqMastery = masteryMap[mod.prerequisiteModuleId];
+    const prereqQualifiedPasses = prereqMastery?.qualifiedPasses ?? 0;
+    const prereqRequiredPasses = Math.max(1, mod.unlockRequiredPasses);
+
+    const passesOk = prereqQualifiedPasses >= prereqRequiredPasses;
     const accOk = (prereqMastery?.bestAccuracyPct ?? 0) >= mod.unlockMinAccuracyPct;
+    const pitchOk =
+      mod.courseType === 'rhythmic' ||
+      (prereqMastery?.bestPitchAccuracyPct ?? 0) >= mod.unlockMinPitchAccuracyPct;
     const deltaOk =
       Boolean(prereqMastery && prereqMastery.attempts > 0) &&
       prereqMastery!.bestMeanAbsDeltaMs <= mod.unlockMaxMeanDeltaMs;
 
-    const unlocked = accOk && deltaOk;
+    const unlocked = passesOk && accOk && pitchOk && deltaOk;
+    const remaining = Math.max(0, prereqRequiredPasses - prereqQualifiedPasses);
+    const pitchPart =
+      mod.courseType === 'melodic' ? `, intonazione ≥${mod.unlockMinPitchAccuracyPct}%` : '';
     const lockReason = unlocked
       ? ''
-      : `Ottieni almeno ${mod.unlockMinAccuracyPct}% e scarto ≤ ±${mod.unlockMaxMeanDeltaMs}ms in "${prereqDef.code} · ${prereqDef.title}".`;
+      : `Consolida "${prereqDef.code}": ${prereqQualifiedPasses}/${prereqRequiredPasses} spartiti diversi (ancora ${remaining} con ≥${mod.unlockMinAccuracyPct}%${pitchPart}, ±${mod.unlockMaxMeanDeltaMs}ms, senza guida).`;
 
     result[mod.id] = {
       module: mod,
       unlocked,
       lockReason,
       mastery,
+      qualifiedPasses: ownQualifiedPasses,
+      requiredPasses: ownTarget.requiredPasses,
+      consolidated: ownQualifiedPasses >= ownTarget.requiredPasses,
+      prereqQualifiedPasses,
+      prereqRequiredPasses,
     };
   }
 

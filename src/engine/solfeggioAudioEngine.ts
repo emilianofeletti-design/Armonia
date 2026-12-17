@@ -860,6 +860,61 @@ export async function playSingleMelodicGuideSample(
   }
 }
 
+export interface FundamentalsRhythmNote {
+  startBeat: number;
+  durationBeats: number;
+  isRest: boolean;
+}
+
+/**
+ * Plays a short rhythmic bar or figure demonstration with steady metronome clicks
+ * and clear pitched+percussive duration playback so beginners hear note lengths vs rests.
+ */
+export async function playFundamentalsRhythmPreview(
+  notes: FundamentalsRhythmNote[],
+  totalBeats: number,
+  bpm = 76,
+  existingCtx?: AudioContext | null,
+): Promise<{ durationMs: number; stop: () => void }> {
+  const ctx = await getWarmSolfeggioAudioContext(existingCtx);
+  const createdNodes: AudioNode[] = [];
+  const beatSec = 60 / Math.max(48, Math.min(130, bpm));
+  const startSec = ctx.currentTime + 0.08;
+  const safeTotalBeats = Math.max(1, Math.min(8, Math.ceil(totalBeats)));
+
+  // Schedule steady metronome beats across the bar
+  for (let b = 0; b < safeTotalBeats; b++) {
+    scheduleMetronomeClick(ctx, startSec + b * beatSec, b === 0, b === 0 ? 0.24 : 0.16, createdNodes);
+  }
+
+  // Schedule each sounded note with percussive onset + clear warm sustained pitch matching its duration
+  for (const n of notes) {
+    if (n.isRest) continue;
+    const whenSec = startSec + n.startBeat * beatSec;
+    const durSec = Math.max(0.09, n.durationBeats * beatSec * 0.9);
+    const isDownbeat = Math.abs(n.startBeat - Math.round(n.startBeat)) < 0.01 && Math.round(n.startBeat) === 0;
+    scheduleRhythmicGuideHit(ctx, whenSec, isDownbeat, durSec, createdNodes, 0.42);
+    scheduleGuideTone(ctx, 67, whenSec, durSec, createdNodes, 0.14);
+  }
+
+  const durationMs = Math.round((safeTotalBeats * beatSec + 0.25) * 1000);
+  return {
+    durationMs,
+    stop: () => {
+      for (const node of createdNodes) {
+        try {
+          if ('stop' in node && typeof (node as OscillatorNode).stop === 'function') {
+            (node as OscillatorNode).stop();
+          }
+          node.disconnect();
+        } catch {
+          // already finished
+        }
+      }
+    },
+  };
+}
+
 /**
  * Warms up AudioContext cleanly before scheduling optional melodic reference intro,
  * pre-count clicks, measure clicks, bar pitch anchors, and optional full guide notes.

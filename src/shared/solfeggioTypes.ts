@@ -42,7 +42,10 @@ export interface SolfeggioModuleDef {
   timeSignatures: TimeSignatureSpec[];
   prerequisiteModuleId: SolfeggioModuleId | null;
   unlockMinAccuracyPct: number;
+  unlockMinPitchAccuracyPct: number;
   unlockMaxMeanDeltaMs: number;
+  unlockRequiredPasses: number;
+  unlockMinBpm: number;
 }
 
 export type SolfeggioFigureDuration = 1 | 2 | 4 | 8 | 16;
@@ -171,6 +174,10 @@ export interface SolfeggioEvaluationResult {
 export interface SolfeggioModuleMastery {
   moduleId: SolfeggioModuleId;
   attempts: number;
+  /** Number of distinct exercises passed under full consolidation rules (no guide, target tempo, joint accuracy+timing+pitch) */
+  qualifiedPasses: number;
+  /** Distinct exercise IDs (seed-scoped) already counted toward consolidation so repeating one memorized score cannot cheese unlocks */
+  qualifiedExerciseIds: string[];
   bestAccuracyPct: number;
   bestTimingAccuracyPct: number;
   bestPitchAccuracyPct: number;
@@ -181,12 +188,26 @@ export interface SolfeggioModuleMastery {
   lastPracticedAt: string;
 }
 
+export interface SolfeggioMasteryQualification {
+  qualified: boolean;
+  isNewDistinctScore: boolean;
+  reasons: string[];
+  requiredAccuracyPct: number;
+  requiredPitchAccuracyPct: number;
+  maxMeanDeltaMs: number;
+  requiredMinBpm: number;
+  requiredPasses: number;
+}
+
 export interface SolfeggioSessionRecord {
   id: string;
   moduleId: SolfeggioModuleId;
   courseType: SolfeggioCourseType;
+  exerciseId?: string;
   bpm: number;
   inputMode: SolfeggioInputMode;
+  guideEnabled?: boolean;
+  qualifiedForUnlock?: boolean;
   overallAccuracyPct: number;
   timingAccuracyPct: number;
   pitchAccuracyPct: number;
@@ -203,4 +224,22 @@ export interface SolfeggioModuleProgression {
   unlocked: boolean;
   lockReason: string;
   mastery: SolfeggioModuleMastery | null;
+  /** Consolidation progress inside THIS module toward unlocking the next level (or mastering final level) */
+  qualifiedPasses: number;
+  requiredPasses: number;
+  consolidated: boolean;
+  /** Progress of this module's prerequisite (for locked cards) */
+  prereqQualifiedPasses: number;
+  prereqRequiredPasses: number;
 }
+
+export type FundamentalsDrillId = 'valori' | 'battuta' | 'lettura' | 'scrittura';
+
+export interface FundamentalsDrillMastery {
+  drillId: FundamentalsDrillId;
+  attempts: number;
+  bestAccuracyPct: number;
+  passed: boolean;
+  lastPracticedAt: string;
+}
+

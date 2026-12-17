@@ -1,11 +1,20 @@
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { computeConsistencyBonus, isQualifyingStreakSession, toLocalIsoDate } from '../shared/learningEngine';
-import { computeSolfeggioSeal } from '../shared/solfeggioEngine';
+import {
+  computeSolfeggioProgression,
+  computeSolfeggioSeal,
+  evaluateSolfeggioQualification,
+  getCanonicalScoreKey,
+  SOLFEGGIO_MODULES,
+} from '../shared/solfeggioEngine';
 import type {
+  FundamentalsDrillId,
+  FundamentalsDrillMastery,
   MelodicGuideTimbre,
   MelodicVoiceOctaveShift,
   SolfeggioEvaluationResult,
   SolfeggioInputMode,
+  SolfeggioMasteryQualification,
   SolfeggioModuleId,
   SolfeggioModuleMastery,
   SolfeggioSessionRecord,
@@ -18,6 +27,7 @@ const SOLFEGGIO_STORAGE_KEY = 'armonia_solfeggio_v1';
 
 export interface SolfeggioStoreState {
   masteryMap: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>;
+  fundamentalsMastery: Partial<Record<FundamentalsDrillId, FundamentalsDrillMastery>>;
   sessions: SolfeggioSessionRecord[];
   micLatencyOffsetMs: number;
   audioOutputLatencyMs: number;
@@ -31,6 +41,7 @@ export interface SolfeggioStoreState {
 
 const DEFAULT_SOLFEGGIO_STATE: SolfeggioStoreState = {
   masteryMap: {},
+  fundamentalsMastery: {},
   sessions: [],
   micLatencyOffsetMs: 35,
   audioOutputLatencyMs: 0,
@@ -62,11 +73,59 @@ export function loadSolfeggioStore(): SolfeggioStoreState {
         ? parsed.preferredInputMode
         : 'mic';
 
+    const rawMasteryMap =
+      parsed.masteryMap && typeof parsed.masteryMap === 'object' && !Array.isArray(parsed.masteryMap)
+        ? parsed.masteryMap
+        : {};
+    const normalizedMasteryMap: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>> = {};
+    for (const [key, value] of Object.entries(rawMasteryMap)) {
+      if (!value || typeof value !== 'object') continue;
+      const m = value as Partial<SolfeggioModuleMastery>;
+      const qualifiedIds = Array.isArray(m.qualifiedExerciseIds)
+        ? m.qualifiedExerciseIds.filter((x): x is string => typeof x === 'string').slice(0, 40)
+        : [];
+      const qualifiedPasses =
+        typeof m.qualifiedPasses === 'number' && Number.isFinite(m.qualifiedPasses)
+          ? Math.max(qualifiedIds.length, Math.max(0, Math.round(m.qualifiedPasses)))
+          : qualifiedIds.length;
+      normalizedMasteryMap[key as SolfeggioModuleId] = {
+        moduleId: key as SolfeggioModuleId,
+        attempts: typeof m.attempts === 'number' && Number.isFinite(m.attempts) ? m.attempts : 0,
+        qualifiedPasses,
+        qualifiedExerciseIds: qualifiedIds,
+        bestAccuracyPct: typeof m.bestAccuracyPct === 'number' ? m.bestAccuracyPct : 0,
+        bestTimingAccuracyPct: typeof m.bestTimingAccuracyPct === 'number' ? m.bestTimingAccuracyPct : 0,
+        bestPitchAccuracyPct: typeof m.bestPitchAccuracyPct === 'number' ? m.bestPitchAccuracyPct : 0,
+        bestMeanAbsDeltaMs: typeof m.bestMeanAbsDeltaMs === 'number' ? m.bestMeanAbsDeltaMs : 999,
+        lastAccuracyPct: typeof m.lastAccuracyPct === 'number' ? m.lastAccuracyPct : 0,
+        lastMeanAbsDeltaMs: typeof m.lastMeanAbsDeltaMs === 'number' ? m.lastMeanAbsDeltaMs : 999,
+        seal: m.seal === 'bronze' || m.seal === 'silver' || m.seal === 'gold' ? m.seal : 'none',
+        lastPracticedAt: typeof m.lastPracticedAt === 'string' ? m.lastPracticedAt : '',
+      };
+    }
+
+    const rawFundMap =
+      parsed.fundamentalsMastery &&
+      typeof parsed.fundamentalsMastery === 'object' &&
+      !Array.isArray(parsed.fundamentalsMastery)
+        ? parsed.fundamentalsMastery
+        : {};
+    const normalizedFundamentals: Partial<Record<FundamentalsDrillId, FundamentalsDrillMastery>> = {};
+    for (const [key, value] of Object.entries(rawFundMap)) {
+      if (!value || typeof value !== 'object') continue;
+      const f = value as Partial<FundamentalsDrillMastery>;
+      normalizedFundamentals[key as FundamentalsDrillId] = {
+        drillId: key as FundamentalsDrillId,
+        attempts: typeof f.attempts === 'number' && Number.isFinite(f.attempts) ? f.attempts : 0,
+        bestAccuracyPct: typeof f.bestAccuracyPct === 'number' ? f.bestAccuracyPct : 0,
+        passed: Boolean(f.passed),
+        lastPracticedAt: typeof f.lastPracticedAt === 'string' ? f.lastPracticedAt : '',
+      };
+    }
+
     return {
-      masteryMap:
-        parsed.masteryMap && typeof parsed.masteryMap === 'object' && !Array.isArray(parsed.masteryMap)
-          ? parsed.masteryMap
-          : {},
+      masteryMap: normalizedMasteryMap,
+      fundamentalsMastery: normalizedFundamentals,
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions.slice(0, 60) : [],
       micLatencyOffsetMs:
         typeof parsed.micLatencyOffsetMs === 'number' && Number.isFinite(parsed.micLatencyOffsetMs)
@@ -153,6 +212,10 @@ export interface RecordedSolfeggioOutcome {
   consistencyBonusPct: number;
   qualifiesForStreak: boolean;
   newModuleSeal: MasterySeal;
+  qualification: SolfeggioMasteryQualification;
+  qualifiedPassesAfter: number;
+  requiredPasses: number;
+  justUnlockedNextModuleId: SolfeggioModuleId | null;
 }
 
 /**
@@ -163,7 +226,9 @@ export async function recordCompletedSolfeggioSession(
   currentMainStore: LocalStoreSnapshot,
   currentSolfeggio: SolfeggioStoreState,
   evaluation: SolfeggioEvaluationResult,
+  runContext?: { guideEnabled?: boolean },
 ): Promise<RecordedSolfeggioOutcome> {
+  const guideEnabled = Boolean(runContext?.guideEnabled);
   const qualifiesForStreak = isQualifyingStreakSession({
     totalQuestions: evaluation.soundedCount,
     accuracyPct: evaluation.overallAccuracyPct,
@@ -192,6 +257,22 @@ export async function recordCompletedSolfeggioSession(
   const nowIso = new Date().toISOString();
   const prevMastery = currentSolfeggio.masteryMap[evaluation.moduleId];
   const prevAttempts = prevMastery?.attempts ?? 0;
+  const prevQualifiedIds = prevMastery?.qualifiedExerciseIds ?? [];
+  const prevQualifiedPasses = prevMastery?.qualifiedPasses ?? prevQualifiedIds.length;
+
+  const prevProgression = computeSolfeggioProgression(currentSolfeggio.masteryMap);
+  const qualification = evaluateSolfeggioQualification(evaluation, {
+    guideEnabled,
+    existingQualifiedExerciseIds: prevQualifiedIds,
+  });
+
+  const canonicalScoreKey = getCanonicalScoreKey(evaluation.exerciseId);
+  const nextQualifiedIds = qualification.qualified
+    ? [...prevQualifiedIds, canonicalScoreKey].slice(-40)
+    : prevQualifiedIds;
+  const nextQualifiedPasses = qualification.qualified
+    ? prevQualifiedPasses + 1
+    : prevQualifiedPasses;
 
   const attemptSeal = computeSolfeggioSeal(
     evaluation.overallAccuracyPct,
@@ -203,25 +284,31 @@ export async function recordCompletedSolfeggioSession(
       ? prevMastery.seal
       : attemptSeal;
 
+  // Only update best mastery metrics when run was without continuous guide (or first recorded attempt)
+  const countsTowardBestMetrics = !guideEnabled || !prevMastery;
+
   const updatedModuleMastery: SolfeggioModuleMastery = {
     moduleId: evaluation.moduleId,
     attempts: prevAttempts + 1,
-    bestAccuracyPct: Math.max(prevMastery?.bestAccuracyPct ?? 0, evaluation.overallAccuracyPct),
-    bestTimingAccuracyPct: Math.max(
-      prevMastery?.bestTimingAccuracyPct ?? 0,
-      evaluation.timingAccuracyPct,
-    ),
-    bestPitchAccuracyPct: Math.max(
-      prevMastery?.bestPitchAccuracyPct ?? 0,
-      evaluation.pitchAccuracyPct,
-    ),
-    bestMeanAbsDeltaMs:
-      prevMastery && prevMastery.attempts > 0
+    qualifiedPasses: nextQualifiedPasses,
+    qualifiedExerciseIds: nextQualifiedIds,
+    bestAccuracyPct: countsTowardBestMetrics
+      ? Math.max(prevMastery?.bestAccuracyPct ?? 0, evaluation.overallAccuracyPct)
+      : (prevMastery?.bestAccuracyPct ?? 0),
+    bestTimingAccuracyPct: countsTowardBestMetrics
+      ? Math.max(prevMastery?.bestTimingAccuracyPct ?? 0, evaluation.timingAccuracyPct)
+      : (prevMastery?.bestTimingAccuracyPct ?? 0),
+    bestPitchAccuracyPct: countsTowardBestMetrics
+      ? Math.max(prevMastery?.bestPitchAccuracyPct ?? 0, evaluation.pitchAccuracyPct)
+      : (prevMastery?.bestPitchAccuracyPct ?? 0),
+    bestMeanAbsDeltaMs: countsTowardBestMetrics
+      ? prevMastery && prevMastery.attempts > 0
         ? Math.min(prevMastery.bestMeanAbsDeltaMs, evaluation.meanAbsDeltaMs)
-        : evaluation.meanAbsDeltaMs,
+        : evaluation.meanAbsDeltaMs
+      : (prevMastery?.bestMeanAbsDeltaMs ?? 999),
     lastAccuracyPct: evaluation.overallAccuracyPct,
     lastMeanAbsDeltaMs: evaluation.meanAbsDeltaMs,
-    seal: highestSeal,
+    seal: !guideEnabled ? highestSeal : (prevMastery?.seal ?? 'none'),
     lastPracticedAt: nowIso,
   };
 
@@ -229,8 +316,11 @@ export async function recordCompletedSolfeggioSession(
     id: `solf_sess_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
     moduleId: evaluation.moduleId,
     courseType: evaluation.courseType,
+    exerciseId: evaluation.exerciseId,
     bpm: evaluation.bpm,
     inputMode: evaluation.inputMode,
+    guideEnabled,
+    qualifiedForUnlock: qualification.qualified,
     overallAccuracyPct: evaluation.overallAccuracyPct,
     timingAccuracyPct: evaluation.timingAccuracyPct,
     pitchAccuracyPct: evaluation.pitchAccuracyPct,
@@ -242,12 +332,23 @@ export async function recordCompletedSolfeggioSession(
     completedAt: nowIso,
   };
 
+  const nextMasteryMap: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>> = {
+    ...currentSolfeggio.masteryMap,
+    [evaluation.moduleId]: updatedModuleMastery,
+  };
+
+  const nextProgression = computeSolfeggioProgression(nextMasteryMap);
+  const nextModuleDef = SOLFEGGIO_MODULES.find((m) => m.prerequisiteModuleId === evaluation.moduleId);
+  const justUnlockedNextModuleId: SolfeggioModuleId | null =
+    nextModuleDef &&
+    !prevProgression[nextModuleDef.id].unlocked &&
+    nextProgression[nextModuleDef.id].unlocked
+      ? nextModuleDef.id
+      : null;
+
   const nextSolfeggioStore: SolfeggioStoreState = {
     ...currentSolfeggio,
-    masteryMap: {
-      ...currentSolfeggio.masteryMap,
-      [evaluation.moduleId]: updatedModuleMastery,
-    },
+    masteryMap: nextMasteryMap,
     sessions: [sessionRecord, ...currentSolfeggio.sessions].slice(0, 60),
   };
   saveSolfeggioStore(nextSolfeggioStore);
@@ -287,6 +388,110 @@ export async function recordCompletedSolfeggioSession(
     consistencyBonusXp: consistency.bonusXp,
     consistencyBonusPct: consistency.bonusPct,
     qualifiesForStreak,
-    newModuleSeal: highestSeal,
+    newModuleSeal: updatedModuleMastery.seal,
+    qualification,
+    qualifiedPassesAfter: nextQualifiedPasses,
+    requiredPasses: qualification.requiredPasses,
+    justUnlockedNextModuleId,
   };
 }
+
+export interface RecordedFundamentalsOutcome {
+  nextSolfeggioStore: SolfeggioStoreState;
+  nextMainStore: LocalStoreSnapshot;
+  xpEarned: number;
+  passedNow: boolean;
+  newlyPassed: boolean;
+}
+
+/**
+ * Records a completed Level 0 Fundamentals drill round (Note Values, Measure Math, Staff Reading, or Staff Writing).
+ */
+export async function recordFundamentalsDrillResult(
+  currentMainStore: LocalStoreSnapshot,
+  currentSolfeggio: SolfeggioStoreState,
+  result: {
+    drillId: FundamentalsDrillId;
+    correctCount: number;
+    totalCount: number;
+    passMinAccuracyPct?: number;
+  },
+): Promise<RecordedFundamentalsOutcome> {
+  const accuracyPct =
+    result.totalCount > 0 ? Math.round((result.correctCount / result.totalCount) * 100) : 0;
+  const passMin = result.passMinAccuracyPct ?? 80;
+  const passedNow = accuracyPct >= passMin;
+  const prev = currentSolfeggio.fundamentalsMastery?.[result.drillId];
+  const newlyPassed = passedNow && !prev?.passed;
+  const nowIso = new Date().toISOString();
+
+  const updatedEntry: FundamentalsDrillMastery = {
+    drillId: result.drillId,
+    attempts: (prev?.attempts ?? 0) + 1,
+    bestAccuracyPct: Math.max(prev?.bestAccuracyPct ?? 0, accuracyPct),
+    passed: Boolean(prev?.passed || passedNow),
+    lastPracticedAt: nowIso,
+  };
+
+  const nextSolfeggioStore: SolfeggioStoreState = {
+    ...currentSolfeggio,
+    fundamentalsMastery: {
+      ...(currentSolfeggio.fundamentalsMastery ?? {}),
+      [result.drillId]: updatedEntry,
+    },
+  };
+  saveSolfeggioStore(nextSolfeggioStore);
+
+  const xpEarned = Math.max(15, result.correctCount * 10 + (newlyPassed ? 40 : 0));
+  const qualifiesForStreak = isQualifyingStreakSession({
+    totalQuestions: result.totalCount,
+    accuracyPct,
+  });
+  const streakInfo = qualifiesForStreak
+    ? computeNextStreak(
+        currentMainStore.profile.lastPracticeDate,
+        currentMainStore.profile.currentStreak,
+        currentMainStore.profile.longestStreak,
+      )
+    : {
+        currentStreak: currentMainStore.profile.currentStreak,
+        longestStreak: currentMainStore.profile.longestStreak,
+        lastPracticeDate: currentMainStore.profile.lastPracticeDate,
+      };
+
+  const nextProfile: UserProfile = {
+    ...currentMainStore.profile,
+    totalXp: Math.min(10000000, currentMainStore.profile.totalXp + xpEarned),
+    currentStreak: streakInfo.currentStreak,
+    longestStreak: streakInfo.longestStreak,
+    lastPracticeDate: streakInfo.lastPracticeDate,
+  };
+  saveLocalSnapshot(nextProfile, currentMainStore.masteryMap, currentMainStore.sessions);
+
+  const user = auth?.currentUser;
+  if (user && db && navigator.onLine) {
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        totalXp: nextProfile.totalXp,
+        currentStreak: nextProfile.currentStreak,
+        longestStreak: nextProfile.longestStreak,
+        lastPracticeDate: nextProfile.lastPracticeDate,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Offline-safe fallback already saved
+    }
+  }
+
+  return {
+    nextSolfeggioStore,
+    nextMainStore: {
+      ...currentMainStore,
+      profile: nextProfile,
+    },
+    xpEarned,
+    passedNow,
+    newlyPassed,
+  };
+}
+

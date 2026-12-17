@@ -41,6 +41,7 @@ import {
   computeAutoLatencyCompensation,
   computeSolfeggioProgression,
   evaluateSolfeggioPerformance,
+  evaluateSolfeggioQualification,
   findBestVocalLatencyEvaluation,
   generateSolfeggioExercise,
   inferVocalOctaveShift,
@@ -55,7 +56,16 @@ import {
 import type {
   CapturedPerformanceEvent,
   CapturedPitchFrame,
+  SolfeggioEvaluationResult,
 } from '../src/shared/solfeggioTypes.ts';
+import {
+  computeFundamentalsProgress,
+  evaluateStaffWritingAnswer,
+  FUNDAMENTALS_DRILLS,
+  generateFundamentalsSession,
+  NOTE_VALUE_MAP,
+  type FundamentalsWriteQuestion,
+} from '../src/shared/fundamentalsEngine.ts';
 import type {
   AnswerRecord,
   PracticeMode,
@@ -2082,23 +2092,46 @@ async function main() {
     assert.equal(exactEval.wrongPitchCount, 2, 'Expected both idx=0 (+12) and idx=1 (+2) marked wrong-pitch when strict octave required');
   });
 
-  await runTest('Solfeggio progression gates subsequent modules by accuracy (>=75%) and timing delta', () => {
+  await runTest('Solfeggio progression requires 5 distinct qualified runs (joint accuracy, timing, pitch, tempo & guide OFF)', () => {
     const initial = computeSolfeggioProgression({});
     assert.equal(initial['ritmico-1'].unlocked, true);
     assert.equal(initial['ritmico-2'].unlocked, false);
     assert.equal(initial['melodico-1'].unlocked, true);
     assert.equal(initial['melodico-2'].unlocked, false);
 
-    // High accuracy but poor timing (>130ms) should NOT unlock ritmico-2
+    // 4 distinct runs MUST STILL NOT unlock ritmico-2 (requires full 5-score consolidation)
+    const fourPasses = computeSolfeggioProgression({
+      'ritmico-1': {
+        moduleId: 'ritmico-1',
+        attempts: 4,
+        qualifiedPasses: 4,
+        qualifiedExerciseIds: ['ritmico-1_101', 'ritmico-1_132', 'ritmico-1_163', 'ritmico-1_194'],
+        bestAccuracyPct: 95,
+        bestTimingAccuracyPct: 95,
+        bestPitchAccuracyPct: 100,
+        bestMeanAbsDeltaMs: 42,
+        lastAccuracyPct: 95,
+        lastMeanAbsDeltaMs: 42,
+        seal: 'gold',
+        lastPracticedAt: new Date().toISOString(),
+      },
+    });
+    assert.equal(fourPasses['ritmico-2'].unlocked, false);
+    assert.equal(fourPasses['ritmico-1'].consolidated, false);
+    assert.equal(fourPasses['ritmico-1'].requiredPasses, 5);
+
+    // 5 passes with sloppy timing (>115ms) must NOT unlock ritmico-2
     const sloppy = computeSolfeggioProgression({
       'ritmico-1': {
         moduleId: 'ritmico-1',
-        attempts: 1,
-        bestAccuracyPct: 82,
-        bestTimingAccuracyPct: 82,
+        attempts: 5,
+        qualifiedPasses: 5,
+        qualifiedExerciseIds: ['ritmico-1_101', 'ritmico-1_132', 'ritmico-1_163', 'ritmico-1_194', 'ritmico-1_225'],
+        bestAccuracyPct: 86,
+        bestTimingAccuracyPct: 86,
         bestPitchAccuracyPct: 100,
         bestMeanAbsDeltaMs: 145,
-        lastAccuracyPct: 82,
+        lastAccuracyPct: 86,
         lastMeanAbsDeltaMs: 145,
         seal: 'silver',
         lastPracticedAt: new Date().toISOString(),
@@ -2106,22 +2139,210 @@ async function main() {
     });
     assert.equal(sloppy['ritmico-2'].unlocked, false);
 
-    // >=75% and <=130ms unlocks ritmico-2 cleanly
+    // 5 distinct qualified passes (>=80% & <=115ms) unlock ritmico-2 cleanly
     const clean = computeSolfeggioProgression({
       'ritmico-1': {
         moduleId: 'ritmico-1',
-        attempts: 1,
-        bestAccuracyPct: 82,
-        bestTimingAccuracyPct: 82,
+        attempts: 5,
+        qualifiedPasses: 5,
+        qualifiedExerciseIds: ['ritmico-1_101', 'ritmico-1_132', 'ritmico-1_163', 'ritmico-1_194', 'ritmico-1_225'],
+        bestAccuracyPct: 86,
+        bestTimingAccuracyPct: 86,
         bestPitchAccuracyPct: 100,
         bestMeanAbsDeltaMs: 68,
-        lastAccuracyPct: 82,
+        lastAccuracyPct: 86,
         lastMeanAbsDeltaMs: 68,
         seal: 'silver',
         lastPracticedAt: new Date().toISOString(),
       },
     });
     assert.equal(clean['ritmico-2'].unlocked, true);
+    assert.equal(clean['ritmico-1'].consolidated, true);
+
+    // Qualification rules reject guideEnabled, slow BPM, low melodic pitch, and duplicate score (even at different BPM)
+    const baseMelEval: SolfeggioEvaluationResult = {
+      exerciseId: 'solf_melodico-2_202_72',
+      moduleId: 'melodico-2',
+      courseType: 'melodic',
+      bpm: 72,
+      inputMode: 'mic',
+      allowOctaveEquivalent: true,
+      latencyOffsetMs: 0,
+      soundedCount: 16,
+      matchedCount: 16,
+      perfectCount: 14,
+      goodCount: 2,
+      earlyCount: 0,
+      lateCount: 0,
+      missedCount: 0,
+      wrongPitchCount: 1,
+      octaveMismatchCount: 0,
+      extraOnRestCount: 0,
+      unmatchedExtraHits: 0,
+      timingAccuracyPct: 92,
+      pitchAccuracyPct: 88,
+      overallAccuracyPct: 90,
+      meanAbsDeltaMs: 74,
+      meanSignedDeltaMs: 5,
+      deltaStdDevMs: 22,
+      earnedSeal: 'gold',
+      baseXp: 90,
+      qualifiesForStreak: true,
+      beatResults: [],
+    };
+    assert.equal(
+      evaluateSolfeggioQualification(baseMelEval, { guideEnabled: true, existingQualifiedExerciseIds: [] }).qualified,
+      false,
+      'Continuous guide ON must not qualify toward unlock',
+    );
+    assert.equal(
+      evaluateSolfeggioQualification({ ...baseMelEval, bpm: 54 }, { guideEnabled: false, existingQualifiedExerciseIds: [] }).qualified,
+      false,
+      'Ultra-slow practice BPM must not qualify toward unlock',
+    );
+    assert.equal(
+      evaluateSolfeggioQualification(
+        { ...baseMelEval, pitchAccuracyPct: 72, overallAccuracyPct: 82 },
+        { guideEnabled: false, existingQualifiedExerciseIds: [] },
+      ).qualified,
+      false,
+      'Melodic pitch below 82% must not qualify even when timing lifts overall accuracy',
+    );
+    assert.equal(
+      evaluateSolfeggioQualification(
+        { ...baseMelEval, exerciseId: 'solf_melodico-2_202_76' },
+        { guideEnabled: false, existingQualifiedExerciseIds: ['melodico-2_202'] },
+      ).qualified,
+      false,
+      'Repeating the same score seed at a different BPM must not count twice',
+    );
+    assert.equal(
+      evaluateSolfeggioQualification(baseMelEval, { guideEnabled: false, existingQualifiedExerciseIds: ['melodico-2_101'] }).qualified,
+      true,
+      'Distinct score meeting all criteria must qualify',
+    );
+  });
+
+  await runTest('Level 0 Fundamentals drills (valori, battuta, lettura, scrittura) generate valid, leak-free exercises & accurate staff-writing checks', () => {
+    assert.equal(FUNDAMENTALS_DRILLS.length, 4);
+    for (const drill of FUNDAMENTALS_DRILLS) {
+      for (const seed of [101, 202, 303]) {
+        const qs = generateFundamentalsSession(drill.id, seed, drill.questionCount);
+        assert.equal(qs.length, drill.questionCount, `Drill ${drill.id} must return ${drill.questionCount} questions`);
+        for (const q of qs) {
+          if (q.kind === 'choice') {
+            assert.equal(q.options.length, 4, `Choice question ${q.id} must have 4 options`);
+            assert.ok(q.correctIndex >= 0 && q.correctIndex < 4, `Choice question ${q.id} invalid correctIndex`);
+            const uniqueLabels = new Set(q.options.map((o) => o.label));
+            assert.equal(uniqueLabels.size, 4, `Choice question ${q.id} had duplicate options`);
+            if (q.measureSpec) {
+              const totalBeats = [
+                ...q.measureSpec.itemsBefore,
+                q.measureSpec.missingSymbolId,
+                ...q.measureSpec.itemsAfter,
+              ].reduce((sum, sym) => sum + NOTE_VALUE_MAP[sym].beatsIn44, 0);
+              assert.ok(
+                Math.abs(totalBeats - q.measureSpec.numerator) < 0.001,
+                `Measure puzzle ${q.id} summed to ${totalBeats} instead of ${q.measureSpec.numerator}`,
+              );
+            }
+          } else {
+            const wq = q as FundamentalsWriteQuestion;
+            const ok = evaluateStaffWritingAnswer(wq, {
+              selectedStepFromE4: wq.targetStepFromE4,
+              selectedFigure: wq.targetFigure,
+              selectedStem: wq.targetStemDirection,
+            });
+            assert.equal(ok.isCorrect, true, `Exact staff writing answer failed on ${wq.id}`);
+
+            const wrongPitch = evaluateStaffWritingAnswer(wq, {
+              selectedStepFromE4: wq.targetStepFromE4 === 0 ? 1 : 0,
+              selectedFigure: wq.targetFigure,
+              selectedStem: wq.targetStemDirection,
+            });
+            assert.equal(wrongPitch.isCorrect, false, `Wrong staff position must fail on ${wq.id}`);
+
+            if (wq.requireStemChoice) {
+              const wrongStem = evaluateStaffWritingAnswer(wq, {
+                selectedStepFromE4: wq.targetStepFromE4,
+                selectedFigure: wq.targetFigure,
+                selectedStem: wq.targetStemDirection === 'up' ? 'down' : 'up',
+              });
+              assert.equal(wrongStem.isCorrect, false, `Wrong stem direction must fail on ${wq.id}`);
+            }
+          }
+        }
+      }
+    }
+
+    const progPartial = computeFundamentalsProgress({
+      valori: { drillId: 'valori', attempts: 1, bestAccuracyPct: 88, passed: true, lastPracticedAt: '' },
+      battuta: { drillId: 'battuta', attempts: 1, bestAccuracyPct: 62, passed: false, lastPracticedAt: '' },
+    });
+    assert.equal(progPartial.passedCount, 1);
+    assert.equal(progPartial.completed, false);
+
+    const progComplete = computeFundamentalsProgress({
+      valori: { drillId: 'valori', attempts: 1, bestAccuracyPct: 100, passed: true, lastPracticedAt: '' },
+      battuta: { drillId: 'battuta', attempts: 1, bestAccuracyPct: 88, passed: true, lastPracticedAt: '' },
+      lettura: { drillId: 'lettura', attempts: 1, bestAccuracyPct: 88, passed: true, lastPracticedAt: '' },
+      scrittura: { drillId: 'scrittura', attempts: 1, bestAccuracyPct: 100, passed: true, lastPracticedAt: '' },
+    });
+    assert.equal(progComplete.passedCount, 4);
+    assert.equal(progComplete.completed, true);
+  });
+
+  await runTest('All 8 Solfeggio modules strictly enforce level-authentic skills (no Level-1 leak into Level 2/3/4)', () => {
+    for (let s = 1; s <= 30; s++) {
+      const seed = s * 31 + 7;
+
+      // R2: must always contain eighth-note subdivisions, offbeats, and rests
+      const r2 = generateSolfeggioExercise({ moduleId: 'ritmico-2', seed });
+      const r2Sounded = r2.events.filter((e) => e.requiresOnset);
+      const r2Eighths = r2Sounded.filter((e) => e.figureDuration === 8);
+      const r2Offbeat = r2Sounded.some((e) => Math.abs((e.beatInBar % 1) - 0.5) < 0.08);
+      assert.ok(r2Eighths.length >= 4 && r2Offbeat && r2.events.some((e) => e.isRest), `R2 seed=${seed} lacked R2 subdivisions`);
+
+      // R3: must always contain dotted figures & ties/ternary structure
+      const r3 = generateSolfeggioExercise({ moduleId: 'ritmico-3', seed });
+      assert.ok(r3.events.filter((e) => e.dots === 1 && !e.isRest).length >= 2, `R3 seed=${seed} lacked dotted notes`);
+
+      // R4: must contain triplets+16ths+syncopation in 4/4, or genuine 6/8 figures
+      const r4 = generateSolfeggioExercise({ moduleId: 'ritmico-4', seed });
+      if (r4.timeSignature.numerator === 4) {
+        assert.ok(r4.events.some((e) => e.tupletNumerator === 3), `R4 4/4 seed=${seed} lacked triplets`);
+        assert.ok(r4.events.some((e) => e.figureDuration === 16), `R4 4/4 seed=${seed} lacked 16ths`);
+      } else {
+        assert.equal(r4.timeSignature.numerator, 6);
+        assert.ok(r4.events.filter((e) => e.figureDuration === 8).length >= 4, `R4 6/8 seed=${seed} lacked 6/8 eighths`);
+      }
+
+      // M2: NEVER trapped in M1 Do4-Sol4! Must reach La4/Si4/Do5 (>=69), have >=2 leaps of 3rd+, and >=1 rest
+      const m2 = generateSolfeggioExercise({ moduleId: 'melodico-2', seed });
+      const m2Midis = m2.events.filter((e) => e.requiresOnset && e.expectedMidi !== null).map((e) => e.expectedMidi as number);
+      const m2Upper = m2Midis.filter((m) => m >= 69).length;
+      let m2Leaps = 0;
+      for (let i = 1; i < m2Midis.length; i++) {
+        if (Math.abs(m2Midis[i] - m2Midis[i - 1]) >= 3) m2Leaps += 1;
+      }
+      assert.ok(m2Upper >= 3, `M2 seed=${seed} leaked into M1 pentachord (only ${m2Upper} notes >= La4)`);
+      assert.ok(m2Leaps >= 2, `M2 seed=${seed} had too few melodic leaps (${m2Leaps})`);
+      assert.ok(m2.events.some((e) => e.isRest), `M2 seed=${seed} lacked rests`);
+
+      // M3: must ALWAYS include genuine accidentals (Fa#4=66 or Sib4=70), eighths, and 4th+ leap
+      const m3 = generateSolfeggioExercise({ moduleId: 'melodico-3', seed });
+      const m3Sounded = m3.events.filter((e) => e.requiresOnset && e.expectedMidi !== null);
+      const m3Midis = m3Sounded.map((e) => e.expectedMidi as number);
+      const m3Acc = m3Midis.filter((m) => m === 66 || m === 70).length;
+      assert.ok(m3Acc >= 2, `M3 seed=${seed} lacked Fa#/Sib accidentals (count=${m3Acc})`);
+      assert.ok(m3Sounded.filter((e) => e.figureDuration === 8).length >= 4, `M3 seed=${seed} lacked melodic eighth notes`);
+
+      // M4: wide tessitura reaching >= Re5 (74), span >= 10 semitones, dotted/6-8 rhythm
+      const m4 = generateSolfeggioExercise({ moduleId: 'melodico-4', seed });
+      const m4Midis = m4.events.filter((e) => e.requiresOnset && e.expectedMidi !== null).map((e) => e.expectedMidi as number);
+      assert.ok(Math.max(...m4Midis) >= 74, `M4 seed=${seed} failed to reach Re5/Mi5`);
+      assert.ok(Math.max(...m4Midis) - Math.min(...m4Midis) >= 10, `M4 seed=${seed} span too narrow`);
+    }
   });
 
   await runTest('Solfeggio computes signed bias & stdDev and recovers +200ms Bluetooth output latency cleanly', () => {

@@ -68,6 +68,8 @@ import type { LocalStoreSnapshot } from '../lib/storage';
 import { acquireExerciseBusyLock } from '../lib/pwaUpdater';
 import { AlphaTabScore } from './AlphaTabScore';
 import { MiniPianoKeyboard } from './MiniPianoKeyboard';
+import { SolfeggioFundamentalsView } from './SolfeggioFundamentalsView';
+import { computeFundamentalsProgress } from '../shared/fundamentalsEngine';
 
 interface SolfeggioViewProps {
   mainStore: LocalStoreSnapshot;
@@ -103,6 +105,11 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   onUpdateStores,
   onExerciseFocusChange,
 }) => {
+  const [activeSection, setActiveSection] = useState<'fundamentals' | SolfeggioCourseType>(() => {
+    const hasPracticeHistory = Object.keys(solfeggioStore.masteryMap).length > 0;
+    const fundDone = computeFundamentalsProgress(solfeggioStore.fundamentalsMastery).completed;
+    return !hasPracticeHistory && !fundDone ? 'fundamentals' : 'rhythmic';
+  });
   const [courseType, setCourseType] = useState<SolfeggioCourseType>('rhythmic');
   const [selectedModuleId, setSelectedModuleId] = useState<SolfeggioModuleId>('ritmico-1');
   const [inputMode, setInputMode] = useState<SolfeggioInputMode>(solfeggioStore.preferredInputMode);
@@ -415,16 +422,23 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     [onUpdateStores],
   );
 
-  const handleSelectCourse = (nextCourse: SolfeggioCourseType) => {
+  const handleSelectSection = (nextSection: 'fundamentals' | SolfeggioCourseType) => {
     if (phase === 'intro' || phase === 'count-in' || phase === 'performing') return;
     stopPreview();
     stopMicTest();
-    setCourseType(nextCourse);
-    if (nextCourse === 'melodic' && inputMode === 'tap') {
+    setActiveSection(nextSection);
+    if (nextSection === 'fundamentals') {
+      setEvaluation(null);
+      setOutcome(null);
+      setPhase('idle');
+      return;
+    }
+    setCourseType(nextSection);
+    if (nextSection === 'melodic' && inputMode === 'tap') {
       setInputMode('mic');
       updatePrefsInStore({ preferredInputMode: 'mic' });
     }
-    const defaultId = getDefaultModuleForCourse(nextCourse);
+    const defaultId = getDefaultModuleForCourse(nextSection);
     const modDef = progression[defaultId].module;
     setSelectedModuleId(defaultId);
     setBpm(modDef.defaultBpm);
@@ -892,6 +906,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
         mainStoreRef.current,
         baseSolfeggioStore,
         evalResult,
+        { guideEnabled },
       );
       onUpdateStores(saved.nextMainStore, saved.nextSolfeggioStore);
       setOutcome(saved);
@@ -1095,31 +1110,50 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               <span>Ascolto automatico</span>
             </div>
             <h1 className="font-display text-3xl font-semibold tracking-tight text-[#171A2B]">
-              {courseType === 'rhythmic'
-                ? '01. Solfeggio Ritmico Progressivo'
-                : '02. Solfeggio Melodico Cantato & Suonato'}
+              {activeSection === 'fundamentals'
+                ? '00. Fondamenti: Valori delle Note & Pentagramma'
+                : courseType === 'rhythmic'
+                  ? '01. Solfeggio Ritmico Progressivo'
+                  : '02. Solfeggio Melodico Cantato & Suonato'}
             </h1>
             <p className="text-sm text-[#4A506B] max-w-2xl leading-relaxed">
-              {courseType === 'rhythmic'
-                ? 'Batti le mani a tempo al microfono, oppure usa Tap o la barra Spazio: tutto è già pronto.'
-                : 'Premi Avvia, ascolta le note di riferimento e canta nella tua voce naturale: ottava, registro e sincronia si regolano da soli.'}
+              {activeSection === 'fundamentals'
+                ? 'Impara i valori di note e pause, come si scrivono correttamente sul pentagramma e fai pratica con 4 esercitazioni interattive.'
+                : courseType === 'rhythmic'
+                  ? 'Batti le mani a tempo al microfono, oppure usa Tap o la barra Spazio: supera 5 spartiti diversi senza guida per consolidare il livello.'
+                  : 'Premi Avvia, ascolta le note di riferimento e canta nella tua voce naturale: supera 5 spartiti diversi senza guida per consolidare il livello.'}
             </p>
           </div>
 
-          {/* Two-Course Segmented Switch */}
+          {/* Three-Step Conservatory Path Switch (00. Fondamenti · 01. Ritmico · 02. Melodico) */}
           <div
             role="tablist"
             aria-label="Percorso di Solfeggio"
-            className="w-full sm:w-auto grid sm:inline-grid grid-cols-2 p-1 rounded-2xl bg-[#F3F5FC] border border-[#DCE0F2] shrink-0"
+            className="w-full sm:w-auto grid sm:inline-grid grid-cols-3 p-1 rounded-2xl bg-[#F3F5FC] border border-[#DCE0F2] shrink-0"
           >
             <button
               type="button"
               role="tab"
-              aria-selected={courseType === 'rhythmic'}
+              aria-selected={activeSection === 'fundamentals'}
               disabled={isBusy}
-              onClick={() => handleSelectCourse('rhythmic')}
-              className={`min-h-[44px] px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
-                courseType === 'rhythmic'
+              onClick={() => handleSelectSection('fundamentals')}
+              className={`min-h-[44px] px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
+                activeSection === 'fundamentals'
+                  ? 'bg-white text-[#171A2B] shadow-xs border border-[#DCE0F2]'
+                  : 'text-[#555C78] hover:text-[#171A2B]'
+              }`}
+            >
+              <span className="sm:hidden">Basi</span>
+              <span className="hidden sm:inline">00. Fondamenti</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSection === 'rhythmic'}
+              disabled={isBusy}
+              onClick={() => handleSelectSection('rhythmic')}
+              className={`min-h-[44px] px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
+                activeSection === 'rhythmic'
                   ? 'bg-white text-[#5562C8] shadow-xs border border-[#DCE0F2]'
                   : 'text-[#555C78] hover:text-[#171A2B]'
               }`}
@@ -1130,51 +1164,54 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             <button
               type="button"
               role="tab"
-              aria-selected={courseType === 'melodic'}
+              aria-selected={activeSection === 'melodic'}
               disabled={isBusy}
-              onClick={() => handleSelectCourse('melodic')}
-              className={`min-h-[44px] px-3 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
-                courseType === 'melodic'
+              onClick={() => handleSelectSection('melodic')}
+              className={`min-h-[44px] px-2.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ${
+                activeSection === 'melodic'
                   ? 'bg-white text-[#9E4F7E] shadow-xs border border-[#EADCE5]'
                   : 'text-[#555C78] hover:text-[#171A2B]'
               }`}
             >
-              <span className="sm:hidden">Melodico (Canto)</span>
+              <span className="sm:hidden">Melodico</span>
               <span className="hidden sm:inline">02. Melodico</span>
             </button>
           </div>
 
           {/* Mobile Single-Row Compact Level Picker Trigger */}
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={() => setMobileModulesOpen((v) => !v)}
-            className="md:hidden w-full min-h-[46px] px-3.5 py-2 rounded-2xl border border-[#DCE0F2] bg-[#FAFBFD] flex items-center justify-between gap-2 text-left active:bg-[#F1F4FC]"
-            aria-expanded={mobileModulesOpen}
-          >
-            <div className="min-w-0 flex items-center gap-2">
-              <span
-                className="px-2 py-0.5 rounded-lg text-xs font-mono font-semibold text-white shrink-0"
-                style={{ backgroundColor: accentHex }}
-              >
-                {activeModule.code}
+          {activeSection !== 'fundamentals' && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => setMobileModulesOpen((v) => !v)}
+              className="md:hidden w-full min-h-[46px] px-3.5 py-2 rounded-2xl border border-[#DCE0F2] bg-[#FAFBFD] flex items-center justify-between gap-2 text-left active:bg-[#F1F4FC]"
+              aria-expanded={mobileModulesOpen}
+            >
+              <div className="min-w-0 flex items-center gap-2">
+                <span
+                  className="px-2 py-0.5 rounded-lg text-xs font-mono font-semibold text-white shrink-0"
+                  style={{ backgroundColor: accentHex }}
+                >
+                  {activeModule.code}
+                </span>
+                <span className="text-xs font-semibold text-[#171A2B] truncate">
+                  {activeModule.title}
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5562C8] shrink-0 whitespace-nowrap">
+                <span>{mobileModulesOpen ? 'Chiudi' : 'Livelli'}</span>
+                {mobileModulesOpen ? (
+                  <ChevronUp className="w-4 h-4" />
+                ) : (
+                  <ChevronDown className="w-4 h-4" />
+                )}
               </span>
-              <span className="text-xs font-semibold text-[#171A2B] truncate">
-                {activeModule.title}
-              </span>
-            </div>
-            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5562C8] shrink-0 whitespace-nowrap">
-              <span>{mobileModulesOpen ? 'Chiudi' : 'Livelli'}</span>
-              {mobileModulesOpen ? (
-                <ChevronUp className="w-4 h-4" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
-            </span>
-          </button>
+            </button>
+          )}
         </div>
 
-        {/* 4 Progressive Modules Grid (Always visible on desktop; collapsible on mobile to keep score high) */}
+        {/* 4 Progressive Modules Grid (Only shown for 01. Ritmico & 02. Melodico) */}
+        {activeSection !== 'fundamentals' && (
         <div
           className={`${
             mobileModulesOpen ? 'grid' : 'hidden md:grid'
@@ -1222,15 +1259,41 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                 </div>
 
                 {prog.unlocked ? (
-                  <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-mono tabular-nums text-[#4A506B]">
-                    <span>{m ? `${m.bestAccuracyPct}%` : '—'}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate">
-                      {m ? `±${m.bestMeanAbsDeltaMs}ms` : `${mod.defaultBpm} BPM`}
-                    </span>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-1.5 text-[11px] sm:text-xs font-mono tabular-nums text-[#4A506B]">
+                      <span>{m ? `${m.bestAccuracyPct}%` : '—'}</span>
+                      <span
+                        className={`font-sans font-semibold ${
+                          prog.consolidated ? 'text-[#0F7B55]' : 'text-[#555C78]'
+                        }`}
+                      >
+                        {prog.consolidated
+                          ? `Consolidato (${prog.qualifiedPasses}/${prog.requiredPasses})`
+                          : `Prove ${Math.min(prog.qualifiedPasses, prog.requiredPasses)}/${prog.requiredPasses}`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1" aria-hidden="true">
+                      {Array.from({ length: Math.max(1, prog.requiredPasses) }, (_, idx) => {
+                        const filled = idx < prog.qualifiedPasses;
+                        return (
+                          <span
+                            key={idx}
+                            className={`h-1.5 flex-1 rounded-full transition-colors ${
+                              filled
+                                ? prog.consolidated
+                                  ? 'bg-[#0F7B55]'
+                                  : courseType === 'melodic'
+                                    ? 'bg-[#9E4F7E]'
+                                    : 'bg-[#5562C8]'
+                                : 'bg-[#E6E9F5]'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
                 ) : (
-                  <p className="text-[10px] sm:text-[11px] text-[#7D85A2] leading-snug line-clamp-2">
+                  <p className="text-[10px] sm:text-[11px] text-[#7D85A2] leading-snug line-clamp-3">
                     {prog.lockReason}
                   </p>
                 )}
@@ -1238,8 +1301,18 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             );
           })}
         </div>
+        )}
       </section>
 
+      {activeSection === 'fundamentals' ? (
+        <SolfeggioFundamentalsView
+          mainStore={mainStore}
+          solfeggioStore={solfeggioStore}
+          onUpdateStores={onUpdateStores}
+          onNavigateCourse={(target) => handleSelectSection(target)}
+        />
+      ) : (
+      <>
       {/* Main Live Stage: Score + Compact Single-Row Controls + Telemetry */}
       <section
         className={
@@ -1654,7 +1727,23 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             <span aria-hidden="true">·</span>
             <span>{exercise.barsCount} battute</span>
             <span aria-hidden="true">·</span>
-            <span>{exercise.soundedEventsCount} eventi attesi</span>
+            <span
+              className={`font-sans font-semibold ${
+                activeProg.consolidated ? 'text-[#0F7B55]' : 'text-[#5562C8]'
+              }`}
+            >
+              {activeProg.consolidated
+                ? `Consolidato (${activeProg.qualifiedPasses}/${activeProg.requiredPasses})`
+                : `Prove ${Math.min(activeProg.qualifiedPasses, activeProg.requiredPasses)}/${activeProg.requiredPasses}`}
+            </span>
+            {guideEnabled && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-sans font-medium text-[#8C5A08]">
+                  Pratica guidata (non convalida)
+                </span>
+              </>
+            )}
           </div>
 
           {phase === 'intro' && (
@@ -1934,39 +2023,65 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
       {/* Post-Performance Encouraging Summary + Collapsible Mobile Technical Details */}
       {phase === 'results' && evaluation && (() => {
-        const isExcellent = evaluation.overallAccuracyPct >= 90;
-        const isGood = evaluation.overallAccuracyPct >= 75;
-        const friendlyHeadline = isExcellent
-          ? 'Bravissimo! Esecuzione eccellente'
-          : isGood
-            ? 'Ottimo lavoro! Livello superato'
-            : 'Buon tentativo! Riprova con calma';
-        const friendlySubtitle = isExcellent
-          ? 'Tempo e intonazione precisi: continua così!'
-          : isGood
-            ? 'Hai controllato bene lo spartito: puoi andare avanti o puntare all’Oro.'
-            : 'Prova a rallentare un po’ la velocità o ascolta prima l’esempio.';
-        const toneCard = isExcellent
-          ? 'border-[#B6E4CF] bg-[#F2FBF7]'
-          : isGood
-            ? 'border-[#DCE0F2] bg-[#F7F8FE]'
-            : 'border-[#EFE2C6] bg-[#FDFBF4]';
-        const toneTitle = isExcellent
-          ? 'text-[#0B5B3F]'
-          : isGood
-            ? 'text-[#3945A8]'
-            : 'text-[#8C5A08]';
+        const qual = outcome?.qualification ?? null;
+        const passesAfter = outcome?.qualifiedPassesAfter ?? activeProg.qualifiedPasses;
+        const reqPasses = outcome?.requiredPasses ?? activeProg.requiredPasses;
+        const remainingPasses = Math.max(0, reqPasses - passesAfter);
+        const justUnlocked = Boolean(outcome?.justUnlockedNextModuleId);
+        const passedThisRun = Boolean(qual?.qualified);
+        const isAlreadyConsolidated = passesAfter >= reqPasses;
+        const isGoodPractice = !passedThisRun && evaluation.overallAccuracyPct >= 75;
+
+        let friendlyHeadline = 'Buon tentativo! Riprova con calma';
+        let friendlySubtitle = 'Prova a rallentare un po’ la velocità o ascolta prima l’esempio.';
+        let toneCard = 'border-[#EFE2C6] bg-[#FDFBF4]';
+        let toneTitle = 'text-[#8C5A08]';
+
+        if (justUnlocked && nextCourseModule) {
+          friendlyHeadline = `Livello consolidato! Sbloccato ${nextCourseModule.code}`;
+          friendlySubtitle = `Hai superato ${passesAfter}/${reqPasses} spartiti diversi con sicurezza: ora sei pronto per ${nextCourseModule.code} · ${nextCourseModule.title}.`;
+          toneCard = 'border-[#B6E4CF] bg-[#F2FBF7]';
+          toneTitle = 'text-[#0B5B3F]';
+        } else if (passedThisRun && !isAlreadyConsolidated) {
+          friendlyHeadline = `Prova ${passesAfter}/${reqPasses} convalidata!`;
+          friendlySubtitle = `Ottima esecuzione! Completa ancora ${remainingPasses} ${
+            remainingPasses === 1 ? 'spartito diverso' : 'spartiti diversi'
+          } per consolidare il livello.`;
+          toneCard = 'border-[#B6E4CF] bg-[#F2FBF7]';
+          toneTitle = 'text-[#0B5B3F]';
+        } else if (passedThisRun && isAlreadyConsolidated) {
+          friendlyHeadline = 'Bravissimo! Competenza consolidata';
+          friendlySubtitle = 'Tempo e lettura solidi su uno spartito nuovo: continua a tenerti in allenamento o passa al livello successivo.';
+          toneCard = 'border-[#B6E4CF] bg-[#F2FBF7]';
+          toneTitle = 'text-[#0B5B3F]';
+        } else if (isGoodPractice && qual && qual.reasons.length > 0) {
+          friendlyHeadline = 'Buona pratica! Prova non ancora convalidata';
+          friendlySubtitle = qual.reasons[0];
+          toneCard = 'border-[#DCE0F2] bg-[#F7F8FE]';
+          toneTitle = 'text-[#3945A8]';
+        } else if (qual && qual.reasons.length > 0) {
+          friendlySubtitle = qual.reasons[0];
+        }
+
+        const needsGuideOff = Boolean(qual && !qual.qualified && guideEnabled);
+        const needsFasterBpm = Boolean(
+          qual && !qual.qualified && evaluation.bpm < qual.requiredMinBpm,
+        );
 
         return (
           <section className="rounded-3xl border border-[#DCE0F2] bg-white p-4 sm:p-7 space-y-4 sm:space-y-6">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 pb-4 sm:pb-5 border-b border-[#E8EBF5]">
               <div className={`rounded-2xl border p-3.5 sm:p-4 flex-1 ${toneCard}`}>
                 <div className="flex items-center justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
+                  <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#555C78]">
                       <CheckCircle2 className={`w-4 h-4 shrink-0 ${toneTitle}`} />
                       <span className={`font-semibold ${SEAL_TEXT_COLOR[evaluation.earnedSeal]}`}>
                         Sigillo {SEAL_LABELS[evaluation.earnedSeal]}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums font-semibold text-[#171A2B]">
+                        Consolidamento {Math.min(passesAfter, reqPasses)}/{reqPasses}
                       </span>
                       {outcome && (
                         <>
@@ -1981,6 +2096,13 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                       {friendlyHeadline}
                     </h2>
                     <p className="text-xs sm:text-sm text-[#4A506B]">{friendlySubtitle}</p>
+                    {qual && !qual.qualified && qual.reasons.length > 1 && (
+                      <ul className="pt-1 space-y-0.5 text-[11px] sm:text-xs text-[#555C78] list-disc list-inside">
+                        {qual.reasons.slice(1).map((r) => (
+                          <li key={r}>{r}</li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                   <div className="text-right shrink-0 pl-2">
                     <div className="font-mono tabular-nums text-3xl sm:text-4xl font-bold text-[#171A2B]">
@@ -1992,6 +2114,38 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {needsGuideOff && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGuideEnabled(false);
+                      setEvaluation(null);
+                      setOutcome(null);
+                      setPhase('idle');
+                      setSeed((s) => s + 31);
+                    }}
+                    className="flex-1 sm:flex-none min-h-[46px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#5562C8] text-white text-xs font-semibold hover:bg-[#4653B8]"
+                  >
+                    Spegni Guida e riprova
+                  </button>
+                )}
+
+                {!needsGuideOff && needsFasterBpm && qual && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBpm(qual.requiredMinBpm);
+                      setEvaluation(null);
+                      setOutcome(null);
+                      setPhase('idle');
+                      setSeed((s) => s + 31);
+                    }}
+                    className="flex-1 sm:flex-none min-h-[46px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#5562C8] text-white text-xs font-semibold hover:bg-[#4653B8]"
+                  >
+                    Imposta {qual.requiredMinBpm} BPM
+                  </button>
+                )}
+
                 {evaluation.overallAccuracyPct < 75 && bpm > activeModule.minBpm && (
                   <button
                     type="button"
@@ -2016,9 +2170,15 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                     setPhase('idle');
                     setSeed((s) => s + 31);
                   }}
-                  className="flex-1 sm:flex-none min-h-[46px] px-3.5 sm:px-4 py-2 rounded-xl border border-[#DCE0F2] bg-white text-xs font-semibold text-[#171A2B] hover:bg-[#F7F8FC]"
+                  className={`flex-1 sm:flex-none min-h-[46px] px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                    passedThisRun && !isAlreadyConsolidated
+                      ? 'bg-[#5562C8] text-white hover:bg-[#4653B8]'
+                      : 'border border-[#DCE0F2] bg-white text-[#171A2B] hover:bg-[#F7F8FC]'
+                  }`}
                 >
-                  Nuovo spartito
+                  {passedThisRun && !isAlreadyConsolidated
+                    ? `Prossimo spartito (${Math.min(reqPasses, passesAfter + 1)}/${reqPasses})`
+                    : 'Nuovo spartito'}
                 </button>
 
                 {nextCourseModule && (
@@ -2253,6 +2413,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             </button>
           )}
         </div>
+      )}
+      </>
       )}
     </div>
   );
