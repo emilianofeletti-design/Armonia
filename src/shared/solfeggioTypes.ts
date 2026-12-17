@@ -294,7 +294,14 @@ export interface SectionSkipExamQualification {
   requiredMinBpm: number;
 }
 
-export type FundamentalsDrillId = 'valori' | 'battuta' | 'lettura' | 'scrittura';
+export type FundamentalsDrillId =
+  | 'valori'
+  | 'battuta'
+  | 'lettura'
+  | 'chiave_basso'
+  | 'alterazioni'
+  | 'scrittura'
+  | 'ponte';
 
 export interface FundamentalsDrillMastery {
   drillId: FundamentalsDrillId;

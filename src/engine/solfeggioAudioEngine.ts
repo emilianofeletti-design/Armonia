@@ -868,43 +868,125 @@ export interface FundamentalsRhythmNote {
   startBeat: number;
   durationBeats: number;
   isRest: boolean;
+  /** Optional MIDI pitch to play (defaults to G4 = 67) */
+  midi?: number;
+  /** Optional index linking this note to a visual slot in the UI */
+  slotIndex?: number;
+}
+
+export interface FundamentalsRhythmPreviewOptions {
+  denominator?: 4 | 8;
+  onBeat?: (beatIndex: number) => void;
+  onSlot?: (slotIndex: number | null) => void;
+  onComplete?: () => void;
 }
 
 /**
- * Plays a short rhythmic bar or figure demonstration with steady metronome clicks
- * and clear pitched+percussive duration playback so beginners hear note lengths vs rests.
+ * Plays a short rhythmic bar or figure demonstration with steady metronome clicks,
+ * clear pitched+percussive duration playback, and optional frame-accurate visual
+ * cursor callbacks synchronized to WebAudio time.
  */
 export async function playFundamentalsRhythmPreview(
   notes: FundamentalsRhythmNote[],
   totalBeats: number,
   bpm = 76,
   existingCtx?: AudioContext | null,
+  options?: FundamentalsRhythmPreviewOptions,
 ): Promise<{ durationMs: number; stop: () => void }> {
   const ctx = await getWarmSolfeggioAudioContext(existingCtx);
   const createdNodes: AudioNode[] = [];
   const beatSec = 60 / Math.max(48, Math.min(130, bpm));
   const startSec = ctx.currentTime + 0.08;
-  const safeTotalBeats = Math.max(1, Math.min(8, Math.ceil(totalBeats)));
+  const isCompound68 = options?.denominator === 8 && Math.abs(totalBeats - 3) < 0.05;
+  const clickCount = isCompound68 ? 6 : Math.max(1, Math.min(8, Math.ceil(totalBeats)));
+  const clickStepBeats = isCompound68 ? 0.5 : 1;
+  const totalSec = isCompound68 ? 3 * beatSec : clickCount * beatSec;
 
-  // Schedule steady metronome beats across the bar
-  for (let b = 0; b < safeTotalBeats; b++) {
-    scheduleMetronomeClick(ctx, startSec + b * beatSec, b === 0, b === 0 ? 0.24 : 0.16, createdNodes);
+  // Schedule steady metronome beats across the bar (6/8 accents on 1st and 4th eighth)
+  for (let b = 0; b < clickCount; b++) {
+    const isPrimaryAccent = b === 0;
+    const isSecondaryAccent = isCompound68 && b === 3;
+    const vol = isPrimaryAccent ? 0.25 : isSecondaryAccent ? 0.21 : 0.15;
+    scheduleMetronomeClick(
+      ctx,
+      startSec + b * clickStepBeats * beatSec,
+      isPrimaryAccent || isSecondaryAccent,
+      vol,
+      createdNodes,
+    );
   }
 
   // Schedule each sounded note with percussive onset + clear warm sustained pitch matching its duration
   for (const n of notes) {
     if (n.isRest) continue;
     const whenSec = startSec + n.startBeat * beatSec;
-    const durSec = Math.max(0.09, n.durationBeats * beatSec * 0.9);
-    const isDownbeat = Math.abs(n.startBeat - Math.round(n.startBeat)) < 0.01 && Math.round(n.startBeat) === 0;
-    scheduleRhythmicGuideHit(ctx, whenSec, isDownbeat, durSec, createdNodes, 0.42);
-    scheduleGuideTone(ctx, 67, whenSec, durSec, createdNodes, 0.14);
+    const durSec = Math.max(0.085, n.durationBeats * beatSec * 0.9);
+    const isDownbeat = Math.abs(n.startBeat) < 0.01;
+    scheduleRhythmicGuideHit(ctx, whenSec, isDownbeat, durSec, createdNodes, 0.4);
+    scheduleGuideTone(ctx, n.midi ?? 67, whenSec, durSec, createdNodes, 0.14);
   }
 
-  const durationMs = Math.round((safeTotalBeats * beatSec + 0.25) * 1000);
+  const durationMs = Math.round((totalSec + 0.22) * 1000);
+  let stopped = false;
+  let rafId: number | null = null;
+  let lastBeat = -1;
+  let lastSlot: number | null = null;
+
+  const hasVisualCallbacks = Boolean(options?.onBeat || options?.onSlot || options?.onComplete);
+
+  const tickVisual = () => {
+    if (stopped) return;
+    const elapsedSec = ctx.currentTime - startSec;
+    if (elapsedSec >= totalSec + 0.12) {
+      if (lastSlot !== null) {
+        lastSlot = null;
+        options?.onSlot?.(null);
+      }
+      options?.onBeat?.(-1);
+      options?.onComplete?.();
+      rafId = null;
+      return;
+    }
+
+    if (elapsedSec >= 0) {
+      const elapsedBeats = elapsedSec / beatSec;
+      const currentBeat = Math.min(clickCount - 1, Math.floor(elapsedBeats / clickStepBeats));
+      if (currentBeat !== lastBeat) {
+        lastBeat = currentBeat;
+        options?.onBeat?.(currentBeat);
+      }
+
+      let activeSlot: number | null = null;
+      for (let i = 0; i < notes.length; i++) {
+        const n = notes[i];
+        if (elapsedBeats >= n.startBeat - 0.01 && elapsedBeats < n.startBeat + n.durationBeats - 0.01) {
+          activeSlot = n.slotIndex ?? i;
+          break;
+        }
+      }
+      if (activeSlot !== lastSlot) {
+        lastSlot = activeSlot;
+        options?.onSlot?.(activeSlot);
+      }
+    }
+
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      rafId = window.requestAnimationFrame(tickVisual);
+    }
+  };
+
+  if (hasVisualCallbacks && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    rafId = window.requestAnimationFrame(tickVisual);
+  }
+
   return {
     durationMs,
     stop: () => {
+      stopped = true;
+      if (rafId !== null && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       for (const node of createdNodes) {
         try {
           if ('stop' in node && typeof (node as OscillatorNode).stop === 'function') {

@@ -1282,14 +1282,14 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             </div>
             <h1 className="font-display text-3xl font-semibold tracking-tight text-[#171A2B]">
               {activeSection === 'fundamentals'
-                ? '00. Fondamenti: Valori delle Note & Pentagramma'
+                ? '00. Fondamenti: Ritmo, Chiavi, Alterazioni & Scrittura'
                 : courseType === 'rhythmic'
                   ? '01. Solfeggio Ritmico Progressivo'
                   : '02. Solfeggio Melodico Cantato & Suonato'}
             </h1>
             <p className="text-sm text-[#4A506B] max-w-2xl leading-relaxed">
               {activeSection === 'fundamentals'
-                ? 'Impara i valori di note e pause, come si scrivono correttamente sul pentagramma e fai pratica con 4 esercitazioni interattive.'
+                ? 'Impara figure, pause, tempi semplici e 6/8, chiave di violino e di basso, alterazioni (♯ ♭ ♮) e calligrafia sul pentagramma con 7 moduli interattivi.'
                 : courseType === 'rhythmic'
                   ? 'Batti le mani a tempo al microfono, oppure usa Tap o la barra Spazio: supera 5 spartiti diversi senza guida per consolidare il livello.'
                   : 'Premi Avvia, ascolta le note di riferimento e canta nella tua voce naturale: supera 5 spartiti diversi senza guida per consolidare il livello.'}

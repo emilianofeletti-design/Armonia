@@ -64,10 +64,12 @@ import type {
   SolfeggioEvaluationResult,
 } from '../src/shared/solfeggioTypes.ts';
 import {
+  BASS_STAFF_POSITIONS,
   computeFundamentalsProgress,
   evaluateStaffWritingAnswer,
   FUNDAMENTALS_DRILLS,
   generateFundamentalsSession,
+  getMeasureTotalQuarterBeats,
   NOTE_VALUE_MAP,
   type FundamentalsWriteQuestion,
 } from '../src/shared/fundamentalsEngine.ts';
@@ -2240,10 +2242,19 @@ async function main() {
     );
   });
 
-  await runTest('Level 0 Fundamentals drills (valori, battuta, lettura, scrittura) generate valid, leak-free exercises & accurate staff-writing checks', () => {
-    assert.equal(FUNDAMENTALS_DRILLS.length, 4);
+  await runTest('Level 0 Fundamentals 7-module curriculum (F1-F7: valori, battuta 2/4-6/8, violino, basso, alterazioni, scrittura con 3a riga, ponte) generates valid, leak-free exercises', () => {
+    assert.equal(FUNDAMENTALS_DRILLS.length, 7);
+    assert.equal(BASS_STAFF_POSITIONS.length, 13);
+    assert.ok(NOTE_VALUE_MAP['rest-sixteenth'], 'rest-sixteenth must exist in NOTE_VALUE_MAP');
+    assert.equal(NOTE_VALUE_MAP['rest-sixteenth'].beatsIn44, 0.25);
+
+    let sawCompound68 = false;
+    let sawBassClef = false;
+    let sawAccidental = false;
+    let sawThirdLineWrite = false;
+
     for (const drill of FUNDAMENTALS_DRILLS) {
-      for (const seed of [101, 202, 303]) {
+      for (const seed of [101, 202, 303, 404]) {
         const qs = generateFundamentalsSession(drill.id, seed, drill.questionCount);
         assert.equal(qs.length, drill.questionCount, `Drill ${drill.id} must return ${drill.questionCount} questions`);
         for (const q of qs) {
@@ -2252,19 +2263,32 @@ async function main() {
             assert.ok(q.correctIndex >= 0 && q.correctIndex < 4, `Choice question ${q.id} invalid correctIndex`);
             const uniqueLabels = new Set(q.options.map((o) => o.label));
             assert.equal(uniqueLabels.size, 4, `Choice question ${q.id} had duplicate options`);
+            if (q.staffClef === 'bass') sawBassClef = true;
+            if (q.staffAccidentalToShow && q.staffAccidentalToShow !== 'none') sawAccidental = true;
             if (q.measureSpec) {
+              if (q.measureSpec.numerator === 6 && q.measureSpec.denominator === 8) sawCompound68 = true;
+              const expectedQuarterBeats = getMeasureTotalQuarterBeats(
+                q.measureSpec.numerator,
+                q.measureSpec.denominator,
+              );
               const totalBeats = [
                 ...q.measureSpec.itemsBefore,
                 q.measureSpec.missingSymbolId,
                 ...q.measureSpec.itemsAfter,
               ].reduce((sum, sym) => sum + NOTE_VALUE_MAP[sym].beatsIn44, 0);
               assert.ok(
-                Math.abs(totalBeats - q.measureSpec.numerator) < 0.001,
-                `Measure puzzle ${q.id} summed to ${totalBeats} instead of ${q.measureSpec.numerator}`,
+                Math.abs(totalBeats - expectedQuarterBeats) < 0.001,
+                `Measure puzzle ${q.id} (${q.measureSpec.numerator}/${q.measureSpec.denominator}) summed to ${totalBeats} instead of ${expectedQuarterBeats}`,
               );
             }
           } else {
             const wq = q as FundamentalsWriteQuestion;
+            if (wq.targetStepFromE4 === 4) {
+              sawThirdLineWrite = true;
+              if (wq.targetFigure !== 'whole') {
+                assert.equal(wq.targetStemDirection, 'down', '3rd-line note must require stem down');
+              }
+            }
             const ok = evaluateStaffWritingAnswer(wq, {
               selectedStepFromE4: wq.targetStepFromE4,
               selectedFigure: wq.targetFigure,
@@ -2292,10 +2316,16 @@ async function main() {
       }
     }
 
+    assert.equal(sawCompound68, true, 'Expected 6/8 compound meter puzzles in F2/F7');
+    assert.equal(sawBassClef, true, 'Expected Bass Clef reading questions in F4/F5/F7');
+    assert.equal(sawAccidental, true, 'Expected Accidental (#, b, ♮) questions in F5/F7');
+    assert.equal(sawThirdLineWrite, true, 'Expected 3rd-line (Si4/Re3) staff writing test in F6');
+
     const progPartial = computeFundamentalsProgress({
       valori: { drillId: 'valori', attempts: 1, bestAccuracyPct: 88, passed: true, lastPracticedAt: '' },
       battuta: { drillId: 'battuta', attempts: 1, bestAccuracyPct: 62, passed: false, lastPracticedAt: '' },
     });
+    assert.equal(progPartial.totalCount, 7);
     assert.equal(progPartial.passedCount, 1);
     assert.equal(progPartial.completed, false);
 
@@ -2303,9 +2333,12 @@ async function main() {
       valori: { drillId: 'valori', attempts: 1, bestAccuracyPct: 100, passed: true, lastPracticedAt: '' },
       battuta: { drillId: 'battuta', attempts: 1, bestAccuracyPct: 88, passed: true, lastPracticedAt: '' },
       lettura: { drillId: 'lettura', attempts: 1, bestAccuracyPct: 88, passed: true, lastPracticedAt: '' },
+      chiave_basso: { drillId: 'chiave_basso', attempts: 1, bestAccuracyPct: 90, passed: true, lastPracticedAt: '' },
+      alterazioni: { drillId: 'alterazioni', attempts: 1, bestAccuracyPct: 88, passed: true, lastPracticedAt: '' },
       scrittura: { drillId: 'scrittura', attempts: 1, bestAccuracyPct: 100, passed: true, lastPracticedAt: '' },
+      ponte: { drillId: 'ponte', attempts: 1, bestAccuracyPct: 100, passed: true, lastPracticedAt: '' },
     });
-    assert.equal(progComplete.passedCount, 4);
+    assert.equal(progComplete.passedCount, 7);
     assert.equal(progComplete.completed, true);
   });
 

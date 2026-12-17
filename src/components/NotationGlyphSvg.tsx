@@ -1,15 +1,23 @@
 import React, { useState } from 'react';
 import {
+  formatAccidentalNote,
   getStaffPositionByStep,
+  getStaffPositions,
   NOTE_VALUE_MAP,
-  STAFF_POSITIONS,
+  type AccidentalType,
   type NotationSymbolId,
+  type StaffClef,
   type StemDirection,
   type WritableFigureId,
 } from '../shared/fundamentalsEngine';
 
-/** Reusable self-contained vector Treble Clef centered on G4 line */
-function TrebleClefGlyph({ x = 22, y = 26, scale = 1, color = '#5562C8' }: {
+/** Reusable self-contained vector Treble Clef centered on 2nd line (G4) */
+function TrebleClefGlyph({
+  x = 22,
+  y = 26,
+  scale = 1,
+  color = '#5562C8',
+}: {
   x?: number;
   y?: number;
   scale?: number;
@@ -32,6 +40,107 @@ function TrebleClefGlyph({ x = 22, y = 26, scale = 1, color = '#5562C8' }: {
   );
 }
 
+/**
+ * Reusable self-contained vector Bass Clef (Chiave di Fa) anchored on the 4th line (F3).
+ * Expects `line4Y` = y coordinate of the 4th staff line, and `lineSpacing` = distance between adjacent staff lines.
+ */
+function BassClefGlyph({
+  x = 46,
+  line4Y,
+  lineSpacing = 16,
+  color = '#5562C8',
+}: {
+  x?: number;
+  line4Y: number;
+  lineSpacing?: number;
+  color?: string;
+}) {
+  const s = lineSpacing / 16;
+  return (
+    <g transform={`translate(${x}, ${line4Y}) scale(${s})`}>
+      {/* Anchor dot sitting directly on the 4th line (Fa3) */}
+      <circle cx="8" cy="0" r="4.6" fill={color} />
+      {/* Iconic sweeping C-curve curling over 5th line down toward 2nd line */}
+      <path
+        d="M 7.5 -1 C 5 -13 17 -19 26 -14 C 35 -9 37 4 31 17 C 25 29 14 38 3 44"
+        fill="none"
+        stroke={color}
+        strokeWidth="4.2"
+        strokeLinecap="round"
+      />
+      {/* Two colon dots framing the 4th line (3rd space below & 4th space above) */}
+      <circle cx="43" cy="-8" r="2.9" fill={color} />
+      <circle cx="43" cy="8" r="2.9" fill={color} />
+    </g>
+  );
+}
+
+/** Engraved vector accidental glyph (sharp, flat, natural) placed centered at (x, y) */
+export function AccidentalGlyph({
+  type,
+  x,
+  y,
+  scale = 1,
+  color = '#171A2B',
+}: {
+  type: AccidentalType;
+  x: number;
+  y: number;
+  scale?: number;
+  color?: string;
+}) {
+  if (type === 'none') return null;
+
+  if (type === 'sharp') {
+    return (
+      <g
+        transform={`translate(${x}, ${y}) scale(${scale})`}
+        stroke={color}
+        fill="none"
+        strokeLinecap="round"
+      >
+        <line x1="-3.2" y1="-13" x2="-3.2" y2="14" strokeWidth="1.65" />
+        <line x1="3.4" y1="-14.5" x2="3.4" y2="12.5" strokeWidth="1.65" />
+        <line x1="-7.2" y1="-2.2" x2="7.2" y2="-5.4" strokeWidth="2.8" />
+        <line x1="-7.2" y1="5.6" x2="7.2" y2="2.4" strokeWidth="2.8" />
+      </g>
+    );
+  }
+
+  if (type === 'flat') {
+    return (
+      <g
+        transform={`translate(${x}, ${y}) scale(${scale})`}
+        stroke={color}
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <line x1="-3.5" y1="-18" x2="-3.5" y2="7.5" strokeWidth="1.8" />
+        <path
+          d="M -3.5 -1.5 C 2.5 -6 7.5 -2.5 5.5 2.5 C 3.8 6.5 -0.8 7.6 -3.5 7.5"
+          strokeWidth="2.1"
+        />
+      </g>
+    );
+  }
+
+  // Natural (bequadro)
+  return (
+    <g
+      transform={`translate(${x}, ${y}) scale(${scale})`}
+      stroke={color}
+      fill="none"
+      strokeLinecap="round"
+    >
+      <line x1="-3.4" y1="-15" x2="-3.4" y2="5.5" strokeWidth="1.65" />
+      <line x1="3.4" y1="-5.5" x2="3.4" y2="15" strokeWidth="1.65" />
+      <line x1="-3.4" y1="-3.2" x2="3.4" y2="-5.5" strokeWidth="2.7" />
+      <line x1="-3.4" y1="5.5" x2="3.4" y2="3.2" strokeWidth="2.7" />
+    </g>
+  );
+}
+
 /** Draws a single musical note or rest centered around (cx, cy) inside any SVG */
 export function renderNotationGlyphAt(
   symbolId: NotationSymbolId,
@@ -42,6 +151,8 @@ export function renderNotationGlyphAt(
     stemDirection?: StemDirection;
     scale?: number;
     staffLineYs?: [number, number, number, number, number];
+    suppressFlags?: boolean;
+    accidental?: AccidentalType;
   },
 ): React.ReactNode {
   const color = options?.color ?? '#171A2B';
@@ -55,7 +166,6 @@ export function renderNotationGlyphAt(
 
   // Rests
   if (symbolId === 'rest-whole') {
-    // Hangs UNDER the 4th line (second line from top)
     const line4Y = options?.staffLineYs ? options.staffLineYs[1] : cy - 8;
     return (
       <g key="rest-whole">
@@ -72,7 +182,6 @@ export function renderNotationGlyphAt(
   }
 
   if (symbolId === 'rest-half') {
-    // Sits ON TOP of the 3rd line (middle line)
     const line3Y = options?.staffLineYs ? options.staffLineYs[2] : cy + 4;
     return (
       <g key="rest-half">
@@ -121,11 +230,40 @@ export function renderNotationGlyphAt(
     );
   }
 
+  if (symbolId === 'rest-sixteenth') {
+    return (
+      <g key="rest-sixteenth" transform={`translate(${cx}, ${cy}) scale(${scale})`}>
+        <circle cx="-3.5" cy="-10.5" r="2.7" fill={color} />
+        <path
+          d="M-3 -10 C0.5 -8.2 3.5 -10 5.5 -13 L-3 17"
+          fill="none"
+          stroke={color}
+          strokeWidth="2.15"
+          strokeLinecap="round"
+        />
+        <circle cx="-5.8" cy="-1.5" r="2.7" fill={color} />
+        <path
+          d="M-5.2 -1 C-1.5 0.6 1.2 -1 3 -3.5"
+          fill="none"
+          stroke={color}
+          strokeWidth="2.15"
+          strokeLinecap="round"
+        />
+      </g>
+    );
+  }
+
   // Notes
   const isWhole = symbolId === 'whole';
   const isHollow = symbolId === 'whole' || symbolId === 'half' || symbolId === 'dotted-half';
   const hasDot = symbolId === 'dotted-half' || symbolId === 'dotted-quarter';
-  const flagCount = symbolId === 'sixteenth' ? 2 : symbolId === 'eighth' ? 1 : 0;
+  const flagCount = options?.suppressFlags
+    ? 0
+    : symbolId === 'sixteenth'
+      ? 2
+      : symbolId === 'eighth'
+        ? 1
+        : 0;
 
   const rx = (isWhole ? 9.5 : 8.2) * scale;
   const ry = (isWhole ? 6.2 : 5.7) * scale;
@@ -136,6 +274,17 @@ export function renderNotationGlyphAt(
 
   return (
     <g key={`note_${symbolId}`}>
+      {/* Optional accidental to the left of notehead */}
+      {options?.accidental && options.accidental !== 'none' && (
+        <AccidentalGlyph
+          type={options.accidental}
+          x={cx - rx - 11.5 * scale}
+          y={cy}
+          scale={scale * 0.96}
+          color={color}
+        />
+      )}
+
       {/* Stem */}
       {!isWhole && stemDir !== 'none' && (
         <line
@@ -211,7 +360,9 @@ export function renderNotationGlyphAt(
       )}
 
       {/* Augmentation dot */}
-      {hasDot && <circle cx={cx + rx + 5.5 * scale} cy={cy - 1.5 * scale} r={2.6 * scale} fill={color} />}
+      {hasDot && (
+        <circle cx={cx + rx + 5.5 * scale} cy={cy - 1.5 * scale} r={2.6 * scale} fill={color} />
+      )}
     </g>
   );
 }
@@ -268,14 +419,180 @@ export const NotationSymbolSvg: React.FC<{
   );
 };
 
-/** Renders a visual measure in 2/4, 3/4, or 4/4 with optional missing slot for "Completa la Battuta" */
+/** Visual educational engraving for beamed note groups and Dot vs Tie comparisons */
+export const RhythmConceptSvg: React.FC<{
+  variant: 'beamed-eighths' | 'beamed-sixteenths' | 'beamed-68' | 'tie-dotted-half' | 'tie-dotted-quarter';
+  activeIndex?: number | null;
+}> = ({ variant, activeIndex = null }) => {
+  const scale = 0.86;
+  const noteY = 58;
+  const rx = 8.2 * scale;
+  const stemLen = 34 * scale;
+
+  if (variant === 'beamed-eighths' || variant === 'beamed-68' || variant === 'beamed-sixteenths') {
+    const count = variant === 'beamed-eighths' ? 2 : variant === 'beamed-68' ? 3 : 4;
+    const isDouble = variant === 'beamed-sixteenths';
+    const xs =
+      count === 2
+        ? [72, 128]
+        : count === 3
+          ? [52, 100, 148]
+          : [44, 81, 118, 155];
+    const firstStemX = xs[0] + rx * 0.88;
+    const lastStemX = xs[xs.length - 1] + rx * 0.88;
+    const beamY = noteY - stemLen;
+
+    return (
+      <svg viewBox="0 0 200 84" className="w-full max-w-[210px] h-auto" role="img" aria-label={variant}>
+        {xs.map((cx, i) => {
+          const active = activeIndex === i;
+          return (
+            <g key={cx}>
+              {active && (
+                <circle cx={cx} cy={noteY} r="13" fill="#EEF0FC" stroke="#5562C8" strokeWidth="1.4" />
+              )}
+              {renderNotationGlyphAt(isDouble ? 'sixteenth' : 'eighth', cx, noteY, {
+                color: active ? '#5562C8' : '#171A2B',
+                stemDirection: 'up',
+                scale,
+                suppressFlags: true,
+              })}
+            </g>
+          );
+        })}
+        <rect
+          x={firstStemX - 1}
+          y={beamY - 2}
+          width={lastStemX - firstStemX + 2}
+          height="4.4"
+          rx="1"
+          fill="#171A2B"
+        />
+        {isDouble && (
+          <rect
+            x={firstStemX - 1}
+            y={beamY + 5}
+            width={lastStemX - firstStemX + 2}
+            height="4"
+            rx="1"
+            fill="#171A2B"
+          />
+        )}
+      </svg>
+    );
+  }
+
+  // Tie vs Dot visual comparison
+  const leftSym: NotationSymbolId = variant === 'tie-dotted-half' ? 'dotted-half' : 'dotted-quarter';
+  const tieFirst: NotationSymbolId = variant === 'tie-dotted-half' ? 'half' : 'quarter';
+  const tieSecond: NotationSymbolId = variant === 'tie-dotted-half' ? 'quarter' : 'eighth';
+  const isPlaying = activeIndex !== null && activeIndex >= 0;
+
+  return (
+    <svg viewBox="0 0 240 86" className="w-full max-w-[240px] h-auto" role="img" aria-label={variant}>
+      {/* Left: Dotted note */}
+      {isPlaying && (
+        <rect x="20" y="12" width="54" height="62" rx="10" fill="#F8EDF4" stroke="#9E4F7E" strokeWidth="1.2" />
+      )}
+      {renderNotationGlyphAt(leftSym, 46, 56, {
+        color: isPlaying ? '#9E4F7E' : '#171A2B',
+        stemDirection: 'up',
+        scale: 0.85,
+      })}
+
+      {/* Equals sign */}
+      <text
+        x="96"
+        y="55"
+        textAnchor="middle"
+        fontSize="20"
+        fontWeight="700"
+        fill="#5562C8"
+        fontFamily="var(--font-mono)"
+      >
+        =
+      </text>
+
+      {/* Right: Tied pair */}
+      {isPlaying && (
+        <rect x="118" y="12" width="104" height="62" rx="10" fill="#EEF0FC" stroke="#5562C8" strokeWidth="1.2" />
+      )}
+      {renderNotationGlyphAt(tieFirst, 144, 56, {
+        color: isPlaying ? '#5562C8' : '#171A2B',
+        stemDirection: 'up',
+        scale: 0.85,
+      })}
+      {renderNotationGlyphAt(tieSecond, 194, 56, {
+        color: isPlaying ? '#5562C8' : '#171A2B',
+        stemDirection: 'up',
+        scale: 0.85,
+      })}
+      {/* Tie arc below noteheads */}
+      <path
+        d="M 147 64 Q 169 78 191 64"
+        fill="none"
+        stroke="#9E4F7E"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
+
+interface BeamRun {
+  startIdx: number;
+  endIdx: number;
+  level: 1 | 2;
+}
+
+/**
+ * Computes clean editorial beam runs for consecutive eighth/sixteenth notes inside a measure
+ * (groups of 2 for 1/8 in /4 meters, groups of 3 in 6/8, and groups of up to 4 for 1/16).
+ */
+function computeBeamRuns(
+  slots: ({ kind: 'symbol'; id: NotationSymbolId } | { kind: 'missing' })[],
+  denominator: 4 | 8,
+): BeamRun[] {
+  const runs: BeamRun[] = [];
+  let i = 0;
+  while (i < slots.length) {
+    const s = slots[i];
+    if (s.kind === 'symbol' && (s.id === 'eighth' || s.id === 'sixteenth')) {
+      const targetId = s.id;
+      const maxGroup = targetId === 'sixteenth' ? 4 : denominator === 8 ? 3 : 2;
+      let end = i;
+      while (
+        end + 1 < slots.length &&
+        end - i + 1 < maxGroup &&
+        slots[end + 1].kind === 'symbol' &&
+        (slots[end + 1] as { kind: 'symbol'; id: NotationSymbolId }).id === targetId
+      ) {
+        end += 1;
+      }
+      if (end > i) {
+        runs.push({ startIdx: i, endIdx: end, level: targetId === 'sixteenth' ? 2 : 1 });
+        i = end + 1;
+        continue;
+      }
+    }
+    i += 1;
+  }
+  return runs;
+}
+
+/**
+ * Renders a visual measure in 2/4, 3/4, 4/4, or 6/8 with automatic beaming for
+ * eighth/sixteenth groups, optional missing slot, and live synchronized playback cursor.
+ */
 export const MeasureVisualizerSvg: React.FC<{
-  numerator: 2 | 3 | 4;
-  denominator?: 4;
+  numerator: 2 | 3 | 4 | 6;
+  denominator?: 4 | 8;
   itemsBefore: NotationSymbolId[];
   itemsAfter?: NotationSymbolId[];
   showMissingSlot?: boolean;
   revealedSymbol?: NotationSymbolId | null;
+  activeSlotIndex?: number | null;
+  activeBeatIndex?: number | null;
 }> = ({
   numerator,
   denominator = 4,
@@ -283,9 +600,14 @@ export const MeasureVisualizerSvg: React.FC<{
   itemsAfter = [],
   showMissingSlot = false,
   revealedSymbol = null,
+  activeSlotIndex = null,
+  activeBeatIndex = null,
 }) => {
   const lineYs: [number, number, number, number, number] = [34, 46, 58, 70, 82];
-  const slotList: ({ kind: 'symbol'; id: NotationSymbolId; isRevealed?: boolean } | { kind: 'missing' })[] = [
+  const slotList: (
+    | { kind: 'symbol'; id: NotationSymbolId; isRevealed?: boolean }
+    | { kind: 'missing' }
+  )[] = [
     ...itemsBefore.map((id) => ({ kind: 'symbol' as const, id })),
     ...(showMissingSlot
       ? revealedSymbol
@@ -296,18 +618,32 @@ export const MeasureVisualizerSvg: React.FC<{
   ];
 
   const startX = 96;
-  const endX = 432;
+  const endX = 430;
   const usableW = endX - startX;
-
-  // Compute x positions evenly with comfortable breathing room
   const count = Math.max(1, slotList.length);
   const stepX = usableW / count;
+  const glyphScale = count >= 6 ? 0.84 : 0.94;
+  const noteY = 70;
+  const stemXOffset = 8.2 * glyphScale * 0.88;
+  const beamY = noteY - 36 * glyphScale;
+
+  const beamRuns = computeBeamRuns(slotList, denominator);
+  const beamedIndices = new Set<number>();
+  for (const run of beamRuns) {
+    for (let k = run.startIdx; k <= run.endIdx; k++) beamedIndices.add(k);
+  }
+
+  const beatDotsCount = denominator === 8 && numerator === 6 ? 6 : numerator;
+  const footerText =
+    denominator === 8 && numerator === 6
+      ? 'Tempo composto 6/8 · 2 movimenti ternari (3 + 3 crome)'
+      : `Misura da ${numerator} tempi · 1 tempo = 1 semiminima (1/4)`;
 
   return (
     <div className="w-full rounded-2xl border border-[#DCE0F2] bg-[#FAFBFD] px-3 py-3 overflow-hidden">
       <svg
-        viewBox="0 0 460 124"
-        className="w-full max-w-[540px] mx-auto h-auto"
+        viewBox="0 0 460 132"
+        className="w-full max-w-[560px] mx-auto h-auto"
         role="img"
         aria-label={`Battuta in ${numerator}/${denominator}`}
       >
@@ -348,6 +684,8 @@ export const MeasureVisualizerSvg: React.FC<{
         {/* Rendered items */}
         {slotList.map((slot, idx) => {
           const cx = startX + stepX * (idx + 0.5);
+          const isActive = activeSlotIndex === idx;
+
           if (slot.kind === 'missing') {
             return (
               <g key={`missing_${idx}`}>
@@ -378,14 +716,32 @@ export const MeasureVisualizerSvg: React.FC<{
           }
 
           const isRest = slot.id.startsWith('rest-');
-          const glyphColor = slot.isRevealed ? '#0F7B55' : '#171A2B';
+          const glyphColor = isActive
+            ? '#9E4F7E'
+            : slot.isRevealed
+              ? '#0F7B55'
+              : '#171A2B';
+          const boxHalfW = Math.min(24, Math.max(16, stepX * 0.44));
+
           return (
             <g key={`slot_${idx}_${slot.id}`}>
-              {slot.isRevealed && (
+              {isActive && (
                 <rect
-                  x={cx - 24}
+                  x={cx - boxHalfW}
+                  y={22}
+                  width={boxHalfW * 2}
+                  height="70"
+                  rx="10"
+                  fill="#F8EDF4"
+                  stroke="#9E4F7E"
+                  strokeWidth="1.6"
+                />
+              )}
+              {!isActive && slot.isRevealed && (
+                <rect
+                  x={cx - boxHalfW}
                   y={24}
-                  width="48"
+                  width={boxHalfW * 2}
                   height="68"
                   rx="10"
                   fill="#EAF7F1"
@@ -393,27 +749,94 @@ export const MeasureVisualizerSvg: React.FC<{
                   strokeWidth="1.4"
                 />
               )}
-              {renderNotationGlyphAt(slot.id, cx, isRest ? 58 : 70, {
+              {renderNotationGlyphAt(slot.id, cx, isRest ? 58 : noteY, {
                 color: glyphColor,
                 stemDirection: 'up',
-                scale: 0.94,
+                scale: glyphScale,
                 staffLineYs: lineYs,
+                suppressFlags: beamedIndices.has(idx),
               })}
             </g>
           );
         })}
 
-        {/* Quiet beat count footer */}
-        <text
-          x="232"
-          y="112"
-          textAnchor="middle"
-          fontSize="11"
-          fill="#6A7291"
-          fontFamily="var(--font-mono)"
-        >
-          {`Misura da ${numerator} tempi · 1 tempo = 1 semiminima (1/4)`}
-        </text>
+        {/* Beaming bars connecting eighth/sixteenth groups */}
+        {beamRuns.map((run) => {
+          const x1 = startX + stepX * (run.startIdx + 0.5) + stemXOffset;
+          const x2 = startX + stepX * (run.endIdx + 0.5) + stemXOffset;
+          const runActive =
+            activeSlotIndex !== null &&
+            activeSlotIndex >= run.startIdx &&
+            activeSlotIndex <= run.endIdx;
+          const beamColor = runActive ? '#9E4F7E' : '#171A2B';
+          return (
+            <g key={`beam_${run.startIdx}_${run.endIdx}`}>
+              <rect
+                x={x1 - 1}
+                y={beamY - 1.5}
+                width={Math.max(4, x2 - x1 + 2)}
+                height="4.4"
+                rx="1"
+                fill={beamColor}
+              />
+              {run.level === 2 && (
+                <rect
+                  x={x1 - 1}
+                  y={beamY + 5.2}
+                  width={Math.max(4, x2 - x1 + 2)}
+                  height="3.8"
+                  rx="1"
+                  fill={beamColor}
+                />
+              )}
+            </g>
+          );
+        })}
+
+        {/* Synchronized metronome beat strip */}
+        {activeBeatIndex !== null && activeBeatIndex >= 0 ? (
+          <g>
+            {Array.from({ length: beatDotsCount }).map((_, b) => {
+              const bx = startX + ((usableW) / beatDotsCount) * (b + 0.5);
+              const isCurrent = activeBeatIndex === b;
+              const isAccent = b === 0 || (denominator === 8 && numerator === 6 && b === 3);
+              return (
+                <g key={`beat_${b}`}>
+                  <rect
+                    x={bx - 16}
+                    y="100"
+                    width="32"
+                    height="22"
+                    rx="7"
+                    fill={isCurrent ? '#5562C8' : '#EEF0F8'}
+                  />
+                  <text
+                    x={bx}
+                    y="115"
+                    textAnchor="middle"
+                    fontSize="11"
+                    fontWeight="700"
+                    fill={isCurrent ? '#FFFFFF' : isAccent ? '#5562C8' : '#6A7291'}
+                    fontFamily="var(--font-mono)"
+                  >
+                    {b + 1}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        ) : (
+          <text
+            x="232"
+            y="116"
+            textAnchor="middle"
+            fontSize="11"
+            fill="#6A7291"
+            fontFamily="var(--font-mono)"
+          >
+            {footerText}
+          </text>
+        )}
       </svg>
     </div>
   );
@@ -422,45 +845,56 @@ export const MeasureVisualizerSvg: React.FC<{
 export interface InteractiveStaffCanvasProps {
   /** 'explorer' shows all clickable steps with labels; 'read' shows 1 note to guess; 'write' lets student click any line/space to place a note */
   mode: 'explorer' | 'read' | 'write';
+  clef?: StaffClef;
   highlightGroup?: 'all' | 'righe' | 'spazi' | 'clef';
   selectedStep?: number | null;
   selectedFigure?: WritableFigureId;
   selectedStem?: StemDirection;
+  accidental?: AccidentalType;
   /** Shown after checking a write exercise to overlay the expected correct note if different */
   targetStep?: number | null;
   targetFigure?: WritableFigureId;
   targetStem?: StemDirection;
+  targetAccidental?: AccidentalType;
   showNoteLabels?: boolean;
   disabled?: boolean;
-  onSelectStep?: (stepFromE4: number) => void;
+  onSelectStep?: (stepFromFirstLine: number) => void;
 }
 
 /**
- * Interactive Treble Clef SVG Staff covering Do4 (-2) through La5 (10) with
- * generous click/touch bands, accurate ledger lines, and real-time engraving feedback.
+ * Interactive Treble or Bass Clef SVG Staff covering all 13 diatonic steps (-2 through 10)
+ * with accurate ledger lines, accidentals, 3rd-line calligraphy guide, and generous click/touch bands.
  */
 export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
   mode,
+  clef = 'treble',
   highlightGroup = 'all',
   selectedStep = null,
   selectedFigure = 'quarter',
   selectedStem = 'up',
+  accidental = 'none',
   targetStep = null,
   targetFigure = 'quarter',
   targetStem = 'up',
+  targetAccidental = 'none',
   showNoteLabels = false,
   disabled = false,
   onSelectStep,
 }) => {
   const [hoveredStep, setHoveredStep] = useState<number | null>(null);
 
-  // Staff geometry: 5 lines at steps 0 (E4), 2 (G4), 4 (B4), 6 (D5), 8 (F5)
-  // Step height = 8px -> generous 16px line spacing, clean readable ledger lines
+  // Staff geometry: 5 lines at steps 0 (1st line), 2 (2nd), 4 (3rd), 6 (4th), 8 (5th)
   const stepHeight = 8;
-  const baseY = 128; // E4 (1st line from bottom)
+  const baseY = 128; // 1st line from bottom
   const stepToY = (step: number) => baseY - step * stepHeight;
   const lineSteps = [0, 2, 4, 6, 8];
   const spaceSteps = [1, 3, 5, 7];
+
+  const positions = getStaffPositions(clef);
+  const clefAnchorStep = clef === 'bass' ? 6 : 2; // 4th line Fa3 for Bass, 2nd line Sol4 for Treble
+  const clefAnchorLabel =
+    clef === 'bass' ? '4ª riga tra i due puntini = Fa3' : 'Ricciolo sulla 2ª riga = Sol4';
+  const middleLineNote = clef === 'bass' ? 'Re3' : 'Si4';
 
   const renderLedgerLines = (cx: number, step: number, stroke = '#555C78') => {
     const ledgers: number[] = [];
@@ -483,13 +917,30 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
     ));
   };
 
+  const activeWriteReadout = (() => {
+    if (mode !== 'write') return null;
+    if (selectedStep !== null) {
+      const pos = getStaffPositionByStep(selectedStep, clef);
+      return `Nota posizionata: ${pos.shortSlot} · premi "Verifica scrittura" o clicca un altro punto`;
+    }
+    if (hoveredStep !== null) {
+      const pos = getStaffPositionByStep(hoveredStep, clef);
+      return `Posizione: ${pos.shortSlot}`;
+    }
+    return 'Tocca o clicca una riga o uno spazio sul pentagramma (oppure usa i tasti Su / Giù sotto)';
+  })();
+
   return (
     <div className="w-full rounded-2xl border border-[#DCE0F2] bg-white px-2 sm:px-4 py-3 overflow-hidden select-none">
       <svg
-        viewBox="0 0 560 194"
+        viewBox="0 0 560 196"
         className="w-full max-w-[640px] mx-auto h-auto"
         role="img"
-        aria-label="Pentagramma interattivo in chiave di violino"
+        aria-label={
+          clef === 'bass'
+            ? 'Pentagramma interattivo in chiave di basso'
+            : 'Pentagramma interattivo in chiave di violino'
+        }
       >
         {/* Optional space highlights when teaching 4 spaces */}
         {highlightGroup === 'spazi' &&
@@ -508,10 +959,10 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
         {/* Five Staff Lines */}
         {lineSteps.map((s, idx) => {
           const y = stepToY(s);
-          const isGLine = s === 2;
+          const isAnchorLine = s === clefAnchorStep;
           const isMiddleLine = s === 4;
           const highlightLine =
-            highlightGroup === 'righe' || (highlightGroup === 'clef' && isGLine);
+            highlightGroup === 'righe' || (highlightGroup === 'clef' && isAnchorLine);
           return (
             <g key={`staff_line_${s}`}>
               <line
@@ -520,7 +971,7 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
                 x2="532"
                 y2={y}
                 stroke={
-                  highlightGroup === 'clef' && isGLine
+                  highlightGroup === 'clef' && isAnchorLine
                     ? '#9E4F7E'
                     : highlightLine
                       ? '#5562C8'
@@ -528,15 +979,14 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
                 }
                 strokeWidth={highlightLine ? 2.2 : 1.35}
               />
-              {/* Quiet line numbers on left edge in explorer/write mode */}
               {mode !== 'read' && (
                 <text
                   x="22"
                   y={y + 3.5}
                   textAnchor="end"
                   fontSize="10"
-                  fontWeight={isMiddleLine || isGLine ? '700' : '500'}
-                  fill={isGLine && highlightGroup === 'clef' ? '#9E4F7E' : '#7D85A2'}
+                  fontWeight={isMiddleLine || isAnchorLine ? '700' : '500'}
+                  fill={isAnchorLine && highlightGroup === 'clef' ? '#9E4F7E' : '#7D85A2'}
                   fontFamily="var(--font-mono)"
                 >
                   {idx + 1}ª
@@ -546,66 +996,78 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
           );
         })}
 
-        {/* Treble Clef centered on G4 line (y = 112) */}
-        <TrebleClefGlyph
-          x={40}
-          y={40}
-          scale={1.32}
-          color={highlightGroup === 'clef' ? '#9E4F7E' : '#5562C8'}
-        />
+        {/* Clef */}
+        {clef === 'bass' ? (
+          <BassClefGlyph
+            x={42}
+            line4Y={stepToY(6)}
+            lineSpacing={stepHeight * 2}
+            color={highlightGroup === 'clef' ? '#9E4F7E' : '#5562C8'}
+          />
+        ) : (
+          <TrebleClefGlyph
+            x={40}
+            y={40}
+            scale={1.32}
+            color={highlightGroup === 'clef' ? '#9E4F7E' : '#5562C8'}
+          />
+        )}
 
-        {/* Highlight ring on 2nd line G4 when explaining the clef */}
+        {/* Highlight ring on anchor line when explaining the clef */}
         {highlightGroup === 'clef' && (
           <g>
             <circle
-              cx="68"
-              cy={stepToY(2)}
-              r="11"
+              cx={clef === 'bass' ? 85 : 68}
+              cy={stepToY(clefAnchorStep)}
+              r="11.5"
               fill="none"
               stroke="#9E4F7E"
               strokeWidth="2"
               strokeDasharray="3 2"
             />
             <text
-              x="102"
-              y={stepToY(2) + 4}
+              x={clef === 'bass' ? 108 : 102}
+              y={stepToY(clefAnchorStep) + 4}
               fontSize="12"
               fontWeight="700"
               fill="#9E4F7E"
               fontFamily="var(--font-sans)"
             >
-              Ricciolo sulla 2ª riga = Sol4
+              {clefAnchorLabel}
             </text>
           </g>
         )}
 
-        {/* MODE A: Explorer — Interactive ascending scale across Do4..La5 */}
+        {/* MODE A: Explorer — Interactive ascending scale across all 13 positions */}
         {mode === 'explorer' &&
-          STAFF_POSITIONS.map((pos, idx) => {
+          positions.map((pos, idx) => {
             const cx = 116 + idx * 33;
             const cy = stepToY(pos.stepFromE4);
             const active = selectedStep === pos.stepFromE4;
             const dimmed =
               (highlightGroup === 'righe' && !pos.isLine) ||
-              (highlightGroup === 'spazi' && (pos.isLine || pos.stepFromE4 < 1 || pos.stepFromE4 > 7)) ||
-              (highlightGroup === 'clef' && pos.stepFromE4 !== 2);
+              (highlightGroup === 'spazi' &&
+                (pos.isLine || pos.stepFromE4 < 1 || pos.stepFromE4 > 7)) ||
+              (highlightGroup === 'clef' && pos.stepFromE4 !== clefAnchorStep);
             const noteColor = active
               ? '#9E4F7E'
               : highlightGroup === 'righe' && pos.isLine
                 ? '#5562C8'
-                : highlightGroup === 'spazi' && !pos.isLine && pos.stepFromE4 >= 1 && pos.stepFromE4 <= 7
+                : highlightGroup === 'spazi' &&
+                    !pos.isLine &&
+                    pos.stepFromE4 >= 1 &&
+                    pos.stepFromE4 <= 7
                   ? '#9E4F7E'
                   : '#171A2B';
 
             return (
               <g
-                key={pos.fullItalianName}
+                key={`${clef}_${pos.fullItalianName}`}
                 onClick={() => onSelectStep?.(pos.stepFromE4)}
                 className="cursor-pointer"
                 opacity={dimmed ? 0.22 : 1}
               >
-                {/* Generous clickable hit column */}
-                <rect x={cx - 15} y="24" width="30" height="156" fill="transparent" />
+                <rect x={cx - 15} y="22" width="30" height="160" fill="transparent" />
                 {active && (
                   <rect
                     x={cx - 14}
@@ -619,18 +1081,24 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
                   />
                 )}
                 {renderLedgerLines(cx, pos.stepFromE4, noteColor)}
-                {renderNotationGlyphAt('whole', cx, cy, { color: noteColor, scale: 0.92 })}
+                {renderNotationGlyphAt('whole', cx, cy, {
+                  color: noteColor,
+                  scale: 0.92,
+                  accidental: active ? accidental : 'none',
+                })}
                 {showNoteLabels && (
                   <text
                     x={cx}
-                    y="176"
+                    y="178"
                     textAnchor="middle"
                     fontSize="11"
                     fontWeight={active ? '700' : '600'}
                     fill={active ? '#9E4F7E' : '#4A506B'}
                     fontFamily="var(--font-mono)"
                   >
-                    {pos.noteName}
+                    {active && accidental !== 'none'
+                      ? formatAccidentalNote(pos, accidental).shortLabel
+                      : pos.noteName}
                   </text>
                 )}
               </g>
@@ -645,25 +1113,29 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
               color: '#171A2B',
               stemDirection: selectedStep < 4 ? 'up' : 'down',
               scale: 1.12,
+              accidental,
             })}
-            {showNoteLabels && (
-              <text
-                x="295"
-                y="176"
-                textAnchor="middle"
-                fontSize="13"
-                fontWeight="700"
-                fill="#5562C8"
-                fontFamily="var(--font-mono)"
-              >
-                {getStaffPositionByStep(selectedStep).fullItalianName} ·{' '}
-                {getStaffPositionByStep(selectedStep).shortSlot}
-              </text>
-            )}
+            {showNoteLabels && (() => {
+              const pos = getStaffPositionByStep(selectedStep, clef);
+              const fmt = formatAccidentalNote(pos, accidental);
+              return (
+                <text
+                  x="295"
+                  y="178"
+                  textAnchor="middle"
+                  fontSize="13"
+                  fontWeight="700"
+                  fill="#5562C8"
+                  fontFamily="var(--font-mono)"
+                >
+                  {fmt.fullLabel} · {pos.shortSlot}
+                </text>
+              );
+            })()}
           </g>
         )}
 
-        {/* MODE C: Write — Interactive hit bands from Do4 (-2) to La5 (10) */}
+        {/* MODE C: Write — Interactive hit bands across all 13 diatonic steps */}
         {mode === 'write' && (
           <g>
             {/* Subtle 3rd-line stem-rule guide marker */}
@@ -675,29 +1147,29 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
               fill="#7D85A2"
               fontFamily="var(--font-sans)"
             >
-              3ª riga (Si4)
+              3ª riga ({middleLineNote})
             </text>
 
             {/* Clickable horizontal bands for every diatonic step */}
             {!disabled &&
-              STAFF_POSITIONS.map((pos) => {
+              positions.map((pos) => {
                 const y = stepToY(pos.stepFromE4);
                 const isHover = hoveredStep === pos.stepFromE4;
                 return (
                   <g
-                    key={`hit_${pos.stepFromE4}`}
+                    key={`hit_${clef}_${pos.stepFromE4}`}
                     className="cursor-pointer"
                     onMouseEnter={() => setHoveredStep(pos.stepFromE4)}
                     onMouseLeave={() => setHoveredStep((h) => (h === pos.stepFromE4 ? null : h))}
                     onClick={() => onSelectStep?.(pos.stepFromE4)}
                   >
                     <rect
-                      x="110"
+                      x="108"
                       y={y - stepHeight / 2}
-                      width="380"
+                      width="388"
                       height={stepHeight}
                       fill={isHover ? '#EEF0FC' : 'transparent'}
-                      opacity={isHover ? 0.65 : 0}
+                      opacity={isHover ? 0.72 : 0}
                     />
                   </g>
                 );
@@ -711,6 +1183,7 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
                   color: '#5562C8',
                   stemDirection: selectedFigure === 'whole' ? 'none' : selectedStem,
                   scale: 1.1,
+                  accidental,
                 })}
               </g>
             )}
@@ -740,6 +1213,7 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
                         : '#171A2B',
                     stemDirection: selectedFigure === 'whole' ? 'none' : selectedStem,
                     scale: 1.12,
+                    accidental,
                   },
                 )}
               </g>
@@ -753,31 +1227,33 @@ export const InteractiveStaffCanvas: React.FC<InteractiveStaffCanvasProps> = ({
                   color: '#0F7B55',
                   stemDirection: targetFigure === 'whole' ? 'none' : targetStem,
                   scale: 1.12,
+                  accidental: targetAccidental,
                 })}
                 <text
                   x="345"
-                  y="178"
+                  y="179"
                   textAnchor="middle"
                   fontSize="11"
                   fontWeight="700"
                   fill="#0F7B55"
                   fontFamily="var(--font-sans)"
                 >
-                  Corretta ({getStaffPositionByStep(targetStep).fullItalianName})
+                  Corretta ({getStaffPositionByStep(targetStep, clef).fullItalianName})
                 </text>
               </g>
             )}
 
-            {selectedStep === null && (
+            {/* Quiet footer guidance */}
+            {targetStep === null && activeWriteReadout && (
               <text
                 x="295"
-                y="176"
+                y="179"
                 textAnchor="middle"
-                fontSize="12"
+                fontSize="11.5"
                 fill="#6A7291"
                 fontFamily="var(--font-sans)"
               >
-                Tocca o clicca una riga o uno spazio sul pentagramma per scrivere la nota
+                {activeWriteReadout}
               </text>
             )}
           </g>
