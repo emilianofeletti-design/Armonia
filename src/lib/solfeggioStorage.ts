@@ -3,6 +3,7 @@ import { computeConsistencyBonus, isQualifyingStreakSession, toLocalIsoDate } fr
 import {
   computeSolfeggioProgression,
   computeSolfeggioSeal,
+  evaluateSectionSkipExam,
   evaluateSolfeggioQualification,
   getCanonicalScoreKey,
   SOLFEGGIO_MODULES,
@@ -11,7 +12,9 @@ import type {
   FundamentalsDrillId,
   FundamentalsDrillMastery,
   MelodicGuideTimbre,
+  MelodicSectionId,
   MelodicVoiceOctaveShift,
+  SectionSkipExamQualification,
   SolfeggioEvaluationResult,
   SolfeggioInputMode,
   SolfeggioMasteryQualification,
@@ -28,6 +31,7 @@ const SOLFEGGIO_STORAGE_KEY = 'armonia_solfeggio_v1';
 export interface SolfeggioStoreState {
   masteryMap: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>;
   fundamentalsMastery: Partial<Record<FundamentalsDrillId, FundamentalsDrillMastery>>;
+  unlockedMelodicSections: MelodicSectionId[];
   sessions: SolfeggioSessionRecord[];
   micLatencyOffsetMs: number;
   audioOutputLatencyMs: number;
@@ -42,6 +46,7 @@ export interface SolfeggioStoreState {
 const DEFAULT_SOLFEGGIO_STATE: SolfeggioStoreState = {
   masteryMap: {},
   fundamentalsMastery: {},
+  unlockedMelodicSections: [],
   sessions: [],
   micLatencyOffsetMs: 35,
   audioOutputLatencyMs: 0,
@@ -123,9 +128,17 @@ export function loadSolfeggioStore(): SolfeggioStoreState {
       };
     }
 
+    const rawUnlockedSections = Array.isArray(parsed.unlockedMelodicSections)
+      ? parsed.unlockedMelodicSections.filter(
+          (x): x is MelodicSectionId => x === 'A' || x === 'B' || x === 'C' || x === 'D' || x === 'E',
+        )
+      : [];
+    const unlockedMelodicSections = Array.from(new Set(rawUnlockedSections));
+
     return {
       masteryMap: normalizedMasteryMap,
       fundamentalsMastery: normalizedFundamentals,
+      unlockedMelodicSections,
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions.slice(0, 60) : [],
       micLatencyOffsetMs:
         typeof parsed.micLatencyOffsetMs === 'number' && Number.isFinite(parsed.micLatencyOffsetMs)
@@ -260,7 +273,10 @@ export async function recordCompletedSolfeggioSession(
   const prevQualifiedIds = prevMastery?.qualifiedExerciseIds ?? [];
   const prevQualifiedPasses = prevMastery?.qualifiedPasses ?? prevQualifiedIds.length;
 
-  const prevProgression = computeSolfeggioProgression(currentSolfeggio.masteryMap);
+  const prevProgression = computeSolfeggioProgression(
+    currentSolfeggio.masteryMap,
+    currentSolfeggio.unlockedMelodicSections,
+  );
   const qualification = evaluateSolfeggioQualification(evaluation, {
     guideEnabled,
     existingQualifiedExerciseIds: prevQualifiedIds,
@@ -337,7 +353,10 @@ export async function recordCompletedSolfeggioSession(
     [evaluation.moduleId]: updatedModuleMastery,
   };
 
-  const nextProgression = computeSolfeggioProgression(nextMasteryMap);
+  const nextProgression = computeSolfeggioProgression(
+    nextMasteryMap,
+    currentSolfeggio.unlockedMelodicSections,
+  );
   const nextModuleDef = SOLFEGGIO_MODULES.find((m) => m.prerequisiteModuleId === evaluation.moduleId);
   const justUnlockedNextModuleId: SolfeggioModuleId | null =
     nextModuleDef &&
@@ -494,4 +513,116 @@ export async function recordFundamentalsDrillResult(
     newlyPassed,
   };
 }
+
+export interface RecordedSectionSkipOutcome {
+  nextSolfeggioStore: SolfeggioStoreState;
+  nextMainStore: LocalStoreSnapshot;
+  skipResult: SectionSkipExamQualification;
+  xpEarned: number;
+  newlyUnlockedSection: boolean;
+}
+
+/**
+ * Records a completed Melodic Section Skip Exam attempt.
+ * Passing unlocks the target section immediately so advanced conservatory students
+ * can jump directly to Minor Mode, Complex Rhythms, Closely Related Keys, or Chromatics.
+ */
+export async function recordSectionSkipExamSession(
+  currentMainStore: LocalStoreSnapshot,
+  currentSolfeggio: SolfeggioStoreState,
+  targetSectionId: MelodicSectionId,
+  evaluation: SolfeggioEvaluationResult,
+  runContext?: { guideEnabled?: boolean },
+): Promise<RecordedSectionSkipOutcome> {
+  const guideEnabled = Boolean(runContext?.guideEnabled);
+  const skipResult = evaluateSectionSkipExam(targetSectionId, evaluation, { guideEnabled });
+  const prevUnlocked = currentSolfeggio.unlockedMelodicSections ?? [];
+  const alreadyUnlocked = prevUnlocked.includes(targetSectionId);
+  const newlyUnlockedSection = skipResult.passed && !alreadyUnlocked;
+  const nextUnlocked: MelodicSectionId[] = newlyUnlockedSection
+    ? [...prevUnlocked, targetSectionId]
+    : prevUnlocked;
+
+  const nowIso = new Date().toISOString();
+  const xpEarned = Math.max(20, evaluation.baseXp + (newlyUnlockedSection ? 60 : 0));
+
+  const qualifiesForStreak = isQualifyingStreakSession({
+    totalQuestions: evaluation.soundedCount,
+    accuracyPct: evaluation.overallAccuracyPct,
+  });
+  const streakInfo = qualifiesForStreak
+    ? computeNextStreak(
+        currentMainStore.profile.lastPracticeDate,
+        currentMainStore.profile.currentStreak,
+        currentMainStore.profile.longestStreak,
+      )
+    : {
+        currentStreak: currentMainStore.profile.currentStreak,
+        longestStreak: currentMainStore.profile.longestStreak,
+        lastPracticeDate: currentMainStore.profile.lastPracticeDate,
+      };
+
+  const sessionRecord: SolfeggioSessionRecord = {
+    id: `solf_skip_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    moduleId: evaluation.moduleId,
+    courseType: evaluation.courseType,
+    exerciseId: evaluation.exerciseId,
+    bpm: evaluation.bpm,
+    inputMode: evaluation.inputMode,
+    guideEnabled,
+    qualifiedForUnlock: skipResult.passed,
+    overallAccuracyPct: evaluation.overallAccuracyPct,
+    timingAccuracyPct: evaluation.timingAccuracyPct,
+    pitchAccuracyPct: evaluation.pitchAccuracyPct,
+    meanAbsDeltaMs: evaluation.meanAbsDeltaMs,
+    soundedCount: evaluation.soundedCount,
+    xpEarned,
+    consistencyBonusXp: 0,
+    seal: computeSolfeggioSeal(evaluation.overallAccuracyPct, evaluation.meanAbsDeltaMs, 1),
+    completedAt: nowIso,
+  };
+
+  const nextSolfeggioStore: SolfeggioStoreState = {
+    ...currentSolfeggio,
+    unlockedMelodicSections: nextUnlocked,
+    sessions: [sessionRecord, ...currentSolfeggio.sessions].slice(0, 60),
+  };
+  saveSolfeggioStore(nextSolfeggioStore);
+
+  const nextProfile: UserProfile = {
+    ...currentMainStore.profile,
+    totalXp: Math.min(10000000, currentMainStore.profile.totalXp + xpEarned),
+    currentStreak: streakInfo.currentStreak,
+    longestStreak: streakInfo.longestStreak,
+    lastPracticeDate: streakInfo.lastPracticeDate,
+  };
+  saveLocalSnapshot(nextProfile, currentMainStore.masteryMap, currentMainStore.sessions);
+
+  const user = auth?.currentUser;
+  if (user && db && navigator.onLine) {
+    try {
+      await updateDoc(doc(db, 'users', user.uid), {
+        totalXp: nextProfile.totalXp,
+        currentStreak: nextProfile.currentStreak,
+        longestStreak: nextProfile.longestStreak,
+        lastPracticeDate: nextProfile.lastPracticeDate,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Offline-safe fallback already saved
+    }
+  }
+
+  return {
+    nextSolfeggioStore,
+    nextMainStore: {
+      ...currentMainStore,
+      profile: nextProfile,
+    },
+    skipResult,
+    xpEarned,
+    newlyUnlockedSection,
+  };
+}
+
 

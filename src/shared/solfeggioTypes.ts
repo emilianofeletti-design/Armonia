@@ -2,6 +2,8 @@ import type { MasterySeal } from './types';
 
 export type SolfeggioCourseType = 'rhythmic' | 'melodic';
 
+export type MelodicSectionId = 'A' | 'B' | 'C' | 'D' | 'E';
+
 export type SolfeggioModuleId =
   | 'ritmico-1'
   | 'ritmico-2'
@@ -10,7 +12,31 @@ export type SolfeggioModuleId =
   | 'melodico-1'
   | 'melodico-2'
   | 'melodico-3'
-  | 'melodico-4';
+  | 'melodico-4'
+  | 'melodico-5'
+  | 'melodico-6'
+  | 'melodico-7'
+  | 'melodico-8'
+  | 'melodico-9'
+  | 'melodico-10'
+  | 'melodico-11'
+  | 'melodico-12'
+  | 'melodico-13'
+  | 'melodico-14';
+
+export interface MelodicSectionDef {
+  id: MelodicSectionId;
+  code: string; // 'Sez. A' .. 'Sez. E'
+  shortTitle: string;
+  title: string;
+  subtitle: string;
+  objectiveSummary: string;
+  prerequisiteSectionId: MelodicSectionId | null;
+  entryModuleId: SolfeggioModuleId;
+  /** Diagnostic module used when taking the 1-shot Section Skip Exam to unlock this section */
+  skipExamModuleId: SolfeggioModuleId | null;
+  moduleIds: SolfeggioModuleId[];
+}
 
 export type SolfeggioInputMode = 'mic' | 'tap' | 'keyboard' | 'midi';
 
@@ -28,12 +54,14 @@ export interface TimeSignatureSpec {
 export interface SolfeggioModuleDef {
   id: SolfeggioModuleId;
   courseType: SolfeggioCourseType;
+  sectionId?: MelodicSectionId;
   order: number;
-  code: string; // e.g. 'R1', 'M2'
+  code: string; // e.g. 'R1', 'M1'..'M14'
   title: string;
   subtitle: string;
   description: string;
   focusSummary: string;
+  didacticGoal?: string;
   defaultBars: number;
   defaultAnchorBars: MelodicAnchorInterval;
   defaultBpm: number;
@@ -66,7 +94,7 @@ export interface ExpectedBeatEvent {
   isRest: boolean;
   isTiedContinuation: boolean;
   requiresOnset: boolean; // !isRest && !isTiedContinuation
-  expectedMidi: number | null; // 60..76 for melodic, 71 (B4 neutral) for rhythmic sounded notes, null for rests
+  expectedMidi: number | null; // 57..76 for melodic, 71 (B4 neutral) for rhythmic sounded notes, null for rests
   alphaTexPitch: string | null; // e.g. 'C4', 'F#4', 'Bb4'
   noteLabel: string; // Italian label e.g. 'Do4', 'Pausa', 'Colpo'
 }
@@ -79,6 +107,9 @@ export interface SolfeggioExercise {
   bpm: number;
   barsCount: number;
   timeSignature: TimeSignatureSpec;
+  keySignature?: string; // AlphaTex \ks token e.g. 'C', 'G', 'F', 'D', 'Bb', 'Am', 'Em', 'Dm', 'Bm', 'Gm'
+  keyLabel?: string; // Italian human label e.g. 'Do maggiore', 'La minore', 'Sol maggiore (1♯)'
+  tonicMode?: 'major' | 'minor';
   totalTicks: number;
   totalDurationMs: number;
   preCountBeats: number;
@@ -222,6 +253,7 @@ export interface SolfeggioSessionRecord {
 export interface SolfeggioModuleProgression {
   module: SolfeggioModuleDef;
   unlocked: boolean;
+  unlockedBySkip?: boolean;
   lockReason: string;
   mastery: SolfeggioModuleMastery | null;
   /** Consolidation progress inside THIS module toward unlocking the next level (or mastering final level) */
@@ -231,6 +263,16 @@ export interface SolfeggioModuleProgression {
   /** Progress of this module's prerequisite (for locked cards) */
   prereqQualifiedPasses: number;
   prereqRequiredPasses: number;
+}
+
+export interface SectionSkipExamQualification {
+  targetSectionId: MelodicSectionId;
+  passed: boolean;
+  reasons: string[];
+  requiredAccuracyPct: number;
+  requiredPitchAccuracyPct: number;
+  maxMeanDeltaMs: number;
+  requiredMinBpm: number;
 }
 
 export type FundamentalsDrillId = 'valori' | 'battuta' | 'lettura' | 'scrittura';

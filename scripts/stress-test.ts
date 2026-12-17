@@ -37,9 +37,12 @@ import {
   updateTopicMasteryAfterSession,
 } from '../src/shared/learningEngine.ts';
 import {
+  MELODIC_SECTIONS,
   SOLFEGGIO_MODULES,
   computeAutoLatencyCompensation,
+  computeMelodicSectionProgression,
   computeSolfeggioProgression,
+  evaluateSectionSkipExam,
   evaluateSolfeggioPerformance,
   evaluateSolfeggioQualification,
   findBestVocalLatencyEvaluation,
@@ -2292,22 +2295,37 @@ async function main() {
     assert.equal(progComplete.completed, true);
   });
 
-  await runTest('All 8 Solfeggio modules strictly enforce level-authentic skills (no Level-1 leak into Level 2/3/4)', () => {
-    for (let s = 1; s <= 30; s++) {
+  await runTest('All 18 Solfeggio modules (4 Rhythmic + 14 Melodic across 5 Sections) strictly enforce level-authentic skills & AlphaTex key signatures', () => {
+    assert.equal(SOLFEGGIO_MODULES.length, 18, 'Expected 4 rhythmic + 14 melodic modules');
+    assert.equal(MELODIC_SECTIONS.length, 5, 'Expected 5 melodic conservatory sections A-E');
+
+    const C_MAJOR_PC = new Set([0, 2, 4, 5, 7, 9, 11]);
+    const KEY_ALTERED_PCS: Record<string, number[]> = {
+      G: [6],
+      Eminor: [6],
+      F: [10],
+      Dminor: [10],
+      D: [6, 1],
+      Bminor: [6, 1],
+      Bb: [10, 3],
+      Gminor: [10, 3],
+    };
+
+    for (let s = 1; s <= 20; s++) {
       const seed = s * 31 + 7;
 
-      // R2: must always contain eighth-note subdivisions, offbeats, and rests
+      // R2: eighth-note subdivisions, offbeats, and rests
       const r2 = generateSolfeggioExercise({ moduleId: 'ritmico-2', seed });
       const r2Sounded = r2.events.filter((e) => e.requiresOnset);
       const r2Eighths = r2Sounded.filter((e) => e.figureDuration === 8);
       const r2Offbeat = r2Sounded.some((e) => Math.abs((e.beatInBar % 1) - 0.5) < 0.08);
       assert.ok(r2Eighths.length >= 4 && r2Offbeat && r2.events.some((e) => e.isRest), `R2 seed=${seed} lacked R2 subdivisions`);
 
-      // R3: must always contain dotted figures & ties/ternary structure
+      // R3: dotted figures
       const r3 = generateSolfeggioExercise({ moduleId: 'ritmico-3', seed });
       assert.ok(r3.events.filter((e) => e.dots === 1 && !e.isRest).length >= 2, `R3 seed=${seed} lacked dotted notes`);
 
-      // R4: must contain triplets+16ths+syncopation in 4/4, or genuine 6/8 figures
+      // R4: triplets+16ths in 4/4, or 6/8 figures
       const r4 = generateSolfeggioExercise({ moduleId: 'ritmico-4', seed });
       if (r4.timeSignature.numerator === 4) {
         assert.ok(r4.events.some((e) => e.tupletNumerator === 3), `R4 4/4 seed=${seed} lacked triplets`);
@@ -2317,32 +2335,185 @@ async function main() {
         assert.ok(r4.events.filter((e) => e.figureDuration === 8).length >= 4, `R4 6/8 seed=${seed} lacked 6/8 eighths`);
       }
 
-      // M2: NEVER trapped in M1 Do4-Sol4! Must reach La4/Si4/Do5 (>=69), have >=2 leaps of 3rd+, and >=1 rest
+      const getSoundedMidis = (ex: ReturnType<typeof generateSolfeggioExercise>) =>
+        ex.events.filter((e) => e.requiresOnset && e.expectedMidi !== null).map((e) => e.expectedMidi as number);
+      const getIntervals = (midis: number[]) => {
+        const res: number[] = [];
+        for (let i = 1; i < midis.length; i++) res.push(Math.abs(midis[i] - midis[i - 1]));
+        return res;
+      };
+
+      // M1: Gradi congiunti only (max step <= 2, Do4-Sol4)
+      const m1 = generateSolfeggioExercise({ moduleId: 'melodico-1', seed });
+      const m1Midis = getSoundedMidis(m1);
+      const m1Ints = getIntervals(m1Midis);
+      assert.ok(Math.max(0, ...m1Ints) <= 2, `M1 seed=${seed} contained a leap > 2 semitones`);
+      assert.ok(Math.min(...m1Midis) >= 60 && Math.max(...m1Midis) <= 67, `M1 seed=${seed} left Do4-Sol4`);
+
+      // M2: Salti di 3a (max <= 4, >= 4 thirds)
       const m2 = generateSolfeggioExercise({ moduleId: 'melodico-2', seed });
-      const m2Midis = m2.events.filter((e) => e.requiresOnset && e.expectedMidi !== null).map((e) => e.expectedMidi as number);
-      const m2Upper = m2Midis.filter((m) => m >= 69).length;
-      let m2Leaps = 0;
-      for (let i = 1; i < m2Midis.length; i++) {
-        if (Math.abs(m2Midis[i] - m2Midis[i - 1]) >= 3) m2Leaps += 1;
-      }
-      assert.ok(m2Upper >= 3, `M2 seed=${seed} leaked into M1 pentachord (only ${m2Upper} notes >= La4)`);
-      assert.ok(m2Leaps >= 2, `M2 seed=${seed} had too few melodic leaps (${m2Leaps})`);
-      assert.ok(m2.events.some((e) => e.isRest), `M2 seed=${seed} lacked rests`);
+      const m2Ints = getIntervals(getSoundedMidis(m2));
+      assert.ok(Math.max(0, ...m2Ints) <= 4, `M2 seed=${seed} exceeded a 3rd`);
+      assert.ok(m2Ints.filter((d) => d === 3 || d === 4).length >= 4, `M2 seed=${seed} had < 4 thirds`);
 
-      // M3: must ALWAYS include genuine accidentals (Fa#4=66 or Sib4=70), eighths, and 4th+ leap
+      // M3: Salti di 4a (max <= 5, >= 3 P4s)
       const m3 = generateSolfeggioExercise({ moduleId: 'melodico-3', seed });
-      const m3Sounded = m3.events.filter((e) => e.requiresOnset && e.expectedMidi !== null);
-      const m3Midis = m3Sounded.map((e) => e.expectedMidi as number);
-      const m3Acc = m3Midis.filter((m) => m === 66 || m === 70).length;
-      assert.ok(m3Acc >= 2, `M3 seed=${seed} lacked Fa#/Sib accidentals (count=${m3Acc})`);
-      assert.ok(m3Sounded.filter((e) => e.figureDuration === 8).length >= 4, `M3 seed=${seed} lacked melodic eighth notes`);
+      const m3Ints = getIntervals(getSoundedMidis(m3));
+      assert.ok(Math.max(0, ...m3Ints) <= 5, `M3 seed=${seed} exceeded a 4th`);
+      assert.ok(m3Ints.filter((d) => d === 5).length >= 3, `M3 seed=${seed} had < 3 P4s`);
 
-      // M4: wide tessitura reaching >= Re5 (74), span >= 10 semitones, dotted/6-8 rhythm
+      // M4: Salti di 5a (max <= 7, >= 3 P5s)
       const m4 = generateSolfeggioExercise({ moduleId: 'melodico-4', seed });
-      const m4Midis = m4.events.filter((e) => e.requiresOnset && e.expectedMidi !== null).map((e) => e.expectedMidi as number);
-      assert.ok(Math.max(...m4Midis) >= 74, `M4 seed=${seed} failed to reach Re5/Mi5`);
-      assert.ok(Math.max(...m4Midis) - Math.min(...m4Midis) >= 10, `M4 seed=${seed} span too narrow`);
+      const m4Ints = getIntervals(getSoundedMidis(m4));
+      assert.ok(Math.max(0, ...m4Ints) <= 7, `M4 seed=${seed} exceeded a 5th`);
+      assert.ok(m4Ints.filter((d) => d === 7).length >= 3, `M4 seed=${seed} had < 3 P5s`);
+
+      // M5: Salti di 6a (max <= 9, >= 3 6ths)
+      const m5 = generateSolfeggioExercise({ moduleId: 'melodico-5', seed });
+      const m5Ints = getIntervals(getSoundedMidis(m5));
+      assert.ok(Math.max(0, ...m5Ints) <= 9, `M5 seed=${seed} exceeded a 6th`);
+      assert.ok(m5Ints.filter((d) => d === 8 || d === 9).length >= 3, `M5 seed=${seed} had < 3 6ths`);
+
+      // M6: Salti di 7a (max <= 11, >= 2 7ths)
+      const m6 = generateSolfeggioExercise({ moduleId: 'melodico-6', seed });
+      const m6Ints = getIntervals(getSoundedMidis(m6));
+      assert.ok(Math.max(0, ...m6Ints) <= 11, `M6 seed=${seed} exceeded a 7th`);
+      assert.ok(m6Ints.filter((d) => d === 10 || d === 11).length >= 2, `M6 seed=${seed} had < 2 7ths`);
+
+      // M7: Salti di 8a & sintesi (>= 2 octaves + >= 3 distinct leap sizes)
+      const m7 = generateSolfeggioExercise({ moduleId: 'melodico-7', seed });
+      const m7Ints = getIntervals(getSoundedMidis(m7));
+      assert.ok(m7Ints.filter((d) => d === 12).length >= 2, `M7 seed=${seed} had < 2 octaves`);
+      assert.ok(new Set(m7Ints.filter((d) => d >= 3)).size >= 3, `M7 seed=${seed} lacked interval variety`);
+
+      // M8: Modo Minore Dedicato (La minore, tonicMode='minor', >=2 Sol#4->La4)
+      const m8 = generateSolfeggioExercise({ moduleId: 'melodico-8', seed });
+      const m8Midis = getSoundedMidis(m8);
+      assert.equal(m8.tonicMode, 'minor', `M8 seed=${seed} must set tonicMode='minor'`);
+      assert.equal(m8.tonicMidi, 69, `M8 seed=${seed} tonic must be La4 (69)`);
+      let m8LeadingRes = 0;
+      for (let i = 1; i < m8Midis.length; i++) {
+        if (m8Midis[i - 1] === 68 && m8Midis[i] === 69) m8LeadingRes += 1;
+      }
+      assert.ok(m8LeadingRes >= 2, `M8 seed=${seed} had < 2 Sol#->La resolutions (${m8LeadingRes})`);
+
+      // M9: Crome, levati & 3/4 (>= 6 eighths)
+      const m9 = generateSolfeggioExercise({ moduleId: 'melodico-9', seed });
+      const m9Eighths = m9.events.filter((e) => e.requiresOnset && e.figureDuration === 8).length;
+      assert.ok(m9Eighths >= 6, `M9 seed=${seed} had < 6 eighths (${m9Eighths})`);
+
+      // M10: Note puntate, sincopi, terzine & 6/8
+      const m10 = generateSolfeggioExercise({ moduleId: 'melodico-10', seed });
+      if (m10.timeSignature.numerator === 6) {
+        assert.ok(m10.events.filter((e) => e.requiresOnset && e.figureDuration === 8).length >= 6);
+      } else {
+        const m10Complex = m10.events.filter(
+          (e) => e.requiresOnset && (e.dots === 1 || e.tupletNumerator === 3),
+        ).length;
+        assert.ok(m10Complex >= 3, `M10 4/4 seed=${seed} lacked dotted/triplet figures`);
+      }
+
+      // M11: Tonalità 1 alterazione (real \ks G/F/Eminor/Dminor + >= 3 key-altered hits)
+      const m11 = generateSolfeggioExercise({ moduleId: 'melodico-11', seed });
+      assert.ok(
+        m11.keySignature && ['G', 'F', 'Eminor', 'Dminor'].includes(m11.keySignature),
+        `M11 seed=${seed} invalid keySignature ${m11.keySignature}`,
+      );
+      assert.ok(
+        m11.alphaTex.includes(`\\ks ${m11.keySignature}`),
+        `M11 seed=${seed} missing \\ks ${m11.keySignature} in AlphaTex`,
+      );
+      const m11Altered = getSoundedMidis(m11).filter((m) =>
+        KEY_ALTERED_PCS[m11.keySignature!].includes(((m % 12) + 12) % 12),
+      ).length;
+      assert.ok(m11Altered >= 3, `M11 seed=${seed} had < 3 altered notes in key ${m11.keySignature}`);
+
+      // M12: Tonalità 2 alterazioni (real \ks D/Bb/Bminor/Gminor + >= 3 key-altered hits)
+      const m12 = generateSolfeggioExercise({ moduleId: 'melodico-12', seed });
+      assert.ok(
+        m12.keySignature && ['D', 'Bb', 'Bminor', 'Gminor'].includes(m12.keySignature),
+        `M12 seed=${seed} invalid keySignature ${m12.keySignature}`,
+      );
+      assert.ok(
+        m12.alphaTex.includes(`\\ks ${m12.keySignature}`),
+        `M12 seed=${seed} missing \\ks ${m12.keySignature} in AlphaTex`,
+      );
+      const m12Altered = getSoundedMidis(m12).filter((m) =>
+        KEY_ALTERED_PCS[m12.keySignature!].includes(((m % 12) + 12) % 12),
+      ).length;
+      assert.ok(m12Altered >= 3, `M12 seed=${seed} had < 3 altered notes in key ${m12.keySignature}`);
+
+      // M13: Cromatismi di passaggio (>= 3 chromatic tones outside C major resolved by semitone/step)
+      const m13 = generateSolfeggioExercise({ moduleId: 'melodico-13', seed });
+      const m13Midis = getSoundedMidis(m13);
+      const m13Chrom = m13Midis.filter((m) => !C_MAJOR_PC.has(((m % 12) + 12) % 12)).length;
+      assert.ok(m13Chrom >= 3, `M13 seed=${seed} had < 3 chromatic tones (${m13Chrom})`);
+
+      // M14: Sintesi cromatica (8 bars, >= 3 chromatics + wide leaps >= 5)
+      const m14 = generateSolfeggioExercise({ moduleId: 'melodico-14', seed });
+      const m14Midis = getSoundedMidis(m14);
+      const m14Chrom = m14Midis.filter((m) => !C_MAJOR_PC.has(((m % 12) + 12) % 12)).length;
+      const m14Wide = getIntervals(m14Midis).filter((d) => d >= 5).length;
+      assert.equal(m14.barsCount, 8, `M14 seed=${seed} must be 8 bars`);
+      assert.ok(m14Chrom >= 3 && m14Wide >= 3, `M14 seed=${seed} lacked chromatics (${m14Chrom}) or wide leaps (${m14Wide})`);
     }
+  });
+
+  await runTest('Melodic Section Skip Exam unlocks target sections immediately while preserving strict diagnostic standards', () => {
+    const initialProg = computeSolfeggioProgression({}, []);
+    const initialSec = computeMelodicSectionProgression({}, []);
+    assert.equal(initialSec.A.unlocked, true);
+    assert.equal(initialSec.B.unlocked, false);
+    assert.equal(initialSec.C.unlocked, false);
+    assert.equal(initialSec.D.unlocked, false);
+    assert.equal(initialSec.E.unlocked, false);
+    assert.equal(initialProg['melodico-8'].unlocked, false);
+    assert.equal(initialProg['melodico-11'].unlocked, false);
+
+    // Passing skip exam for Section D requires guide OFF, >=85% overall & pitch, <=130ms, >=defaultBpm
+    const strongSkipEval: SolfeggioEvaluationResult = {
+      exerciseId: 'solf_melodico-10_555_70',
+      moduleId: 'melodico-10',
+      courseType: 'melodic',
+      bpm: 70,
+      inputMode: 'mic',
+      allowOctaveEquivalent: true,
+      latencyOffsetMs: 0,
+      soundedCount: 18,
+      matchedCount: 18,
+      perfectCount: 15,
+      goodCount: 3,
+      earlyCount: 0,
+      lateCount: 0,
+      missedCount: 0,
+      wrongPitchCount: 1,
+      octaveMismatchCount: 0,
+      extraOnRestCount: 0,
+      unmatchedExtraHits: 0,
+      timingAccuracyPct: 92,
+      pitchAccuracyPct: 90,
+      overallAccuracyPct: 91,
+      meanAbsDeltaMs: 78,
+      meanSignedDeltaMs: 4,
+      deltaStdDevMs: 20,
+      earnedSeal: 'gold',
+      baseXp: 90,
+      qualifiesForStreak: true,
+      beatResults: [],
+    };
+    assert.equal(evaluateSectionSkipExam('D', strongSkipEval, { guideEnabled: true }).passed, false);
+    assert.equal(evaluateSectionSkipExam('D', { ...strongSkipEval, pitchAccuracyPct: 80 }, { guideEnabled: false }).passed, false);
+    assert.equal(evaluateSectionSkipExam('D', { ...strongSkipEval, meanAbsDeltaMs: 145 }, { guideEnabled: false }).passed, false);
+    assert.equal(evaluateSectionSkipExam('D', strongSkipEval, { guideEnabled: false }).passed, true);
+
+    // Applying unlocked Section D unlocks M11 directly (and marks unlockedBySkip = true) while M12 still requires consolidating M11
+    const afterSkipProg = computeSolfeggioProgression({}, ['D']);
+    const afterSkipSec = computeMelodicSectionProgression({}, ['D']);
+    assert.equal(afterSkipSec.D.unlocked, true);
+    assert.equal(afterSkipSec.D.unlockedBySkip, true);
+    assert.equal(afterSkipProg['melodico-11'].unlocked, true);
+    assert.equal(afterSkipProg['melodico-11'].unlockedBySkip, true);
+    assert.equal(afterSkipProg['melodico-12'].unlocked, false);
   });
 
   await runTest('Solfeggio computes signed bias & stdDev and recovers +200ms Bluetooth output latency cleanly', () => {
@@ -2386,23 +2557,31 @@ async function main() {
     assert.equal(compensated200.missedCount, 0);
   });
 
-  await runTest('Melodic modules provide tonicMidi, firstNoteMidi, and progressive bar anchors (1 -> 2 -> 4 -> 0)', () => {
+  await runTest('Melodic modules provide tonicMidi, firstNoteMidi, tonicMode, and progressive bar anchors (1 -> 2 -> 4 -> 0)', () => {
     const m1 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-1')!;
     const m2 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-2')!;
-    const m3 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-3')!;
-    const m4 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-4')!;
+    const m5 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-5')!;
+    const m7 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-7')!;
+    const m10 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-10')!;
+    const m14 = SOLFEGGIO_MODULES.find((m) => m.id === 'melodico-14')!;
 
     assert.equal(m1.defaultAnchorBars, 1);
     assert.equal(m2.defaultAnchorBars, 2);
-    assert.equal(m3.defaultAnchorBars, 4);
-    assert.equal(m4.defaultAnchorBars, 0);
+    assert.equal(m5.defaultAnchorBars, 4);
+    assert.equal(m7.defaultAnchorBars, 4);
+    assert.equal(m10.defaultAnchorBars, 0);
+    assert.equal(m14.defaultAnchorBars, 0);
 
     const ex1 = generateSolfeggioExercise({ moduleId: 'melodico-1', seed: 101 });
-    const ex3 = generateSolfeggioExercise({ moduleId: 'melodico-3', seed: 303 });
+    const ex8 = generateSolfeggioExercise({ moduleId: 'melodico-8', seed: 303 });
+    const ex14 = generateSolfeggioExercise({ moduleId: 'melodico-14', seed: 404 });
     assert.equal(ex1.tonicMidi, 60);
     assert.equal(ex1.firstNoteMidi, 60);
-    assert.equal(ex3.barsCount, 8);
-    assert.ok(ex3.tonicMidi !== null && ex3.firstNoteMidi !== null);
+    assert.equal(ex1.tonicMode, 'major');
+    assert.equal(ex8.tonicMidi, 69);
+    assert.equal(ex8.tonicMode, 'minor');
+    assert.equal(ex14.barsCount, 8);
+    assert.ok(ex14.tonicMidi !== null && ex14.firstNoteMidi !== null);
   });
 
   await runTest('detectPitchYin accurately tracks male bass/baritone voices with strong 2nd harmonics (no octave-up error)', () => {

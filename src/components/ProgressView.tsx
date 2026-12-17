@@ -2,8 +2,16 @@ import React from 'react';
 import { Award, Lock, Music2, ShieldCheck } from 'lucide-react';
 import { CURRICULUM_LESSONS, getLessonById } from '../shared/musicData';
 import { SEAL_LABELS } from '../shared/learningEngine';
-import { computeSolfeggioProgression, SOLFEGGIO_MODULES } from '../shared/solfeggioEngine';
-import type { SolfeggioModuleId, SolfeggioModuleMastery } from '../shared/solfeggioTypes';
+import {
+  computeSolfeggioProgression,
+  MELODIC_SECTION_MAP,
+  SOLFEGGIO_MODULES,
+} from '../shared/solfeggioEngine';
+import type {
+  MelodicSectionId,
+  SolfeggioModuleId,
+  SolfeggioModuleMastery,
+} from '../shared/solfeggioTypes';
 import type {
   CurriculumProgressionSnapshot,
   MasterySeal,
@@ -18,6 +26,7 @@ interface ProgressViewProps {
   sessions: PracticeSessionRecord[];
   progression: CurriculumProgressionSnapshot;
   solfeggioMasteryMap?: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>;
+  unlockedMelodicSections?: MelodicSectionId[];
   onStartPractice: (topicId: TopicId, mode: PracticeMode) => void;
   onStartPlacementExam: (targetTopicId: TopicId) => void;
   onOpenSolfeggio?: () => void;
@@ -35,13 +44,14 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   sessions,
   progression,
   solfeggioMasteryMap = {},
+  unlockedMelodicSections = [],
   onStartPractice,
   onStartPlacementExam,
   onOpenSolfeggio,
 }) => {
   const recentChartSessions = [...sessions].slice(0, 12).reverse();
   const { rank } = progression;
-  const solfeggioProg = computeSolfeggioProgression(solfeggioMasteryMap);
+  const solfeggioProg = computeSolfeggioProgression(solfeggioMasteryMap, unlockedMelodicSections);
 
   return (
     <div className="space-y-5 sm:space-y-8 min-w-0">
@@ -418,17 +428,29 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
           {SOLFEGGIO_MODULES.map((mod) => {
             const p = solfeggioProg[mod.id];
             const m = p.mastery;
+            const pathLabel =
+              mod.courseType === 'rhythmic'
+                ? 'Ritmico'
+                : mod.sectionId
+                  ? `Sez. ${mod.sectionId} · ${MELODIC_SECTION_MAP[mod.sectionId].shortTitle}`
+                  : 'Melodico';
             return (
               <div key={mod.id} className="px-4 py-3 flex items-center justify-between gap-3">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-1.5 text-sm truncate">
-                    <span className="font-mono text-xs text-[#5562C8] shrink-0">{mod.code}</span>
+                    <span
+                      className={`font-mono text-xs shrink-0 ${
+                        mod.courseType === 'melodic' ? 'text-[#9E4F7E]' : 'text-[#5562C8]'
+                      }`}
+                    >
+                      {mod.code}
+                    </span>
                     <span className="font-semibold text-[#171A2B] truncate">{mod.title}</span>
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#555C78]">
-                    <span className="font-sans">{mod.courseType === 'rhythmic' ? 'Ritmico' : 'Melodico'}</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono tabular-nums text-[#555C78]">
+                    <span className="font-sans">{pathLabel}</span>
+                    <span>· {Math.min(p.qualifiedPasses, p.requiredPasses)}/{p.requiredPasses} prove</span>
                     <span>· {m ? `${m.bestAccuracyPct}%` : '—'}</span>
-                    {m && <span>· ±{m.bestMeanAbsDeltaMs}ms</span>}
                   </div>
                 </div>
                 <div className="text-xs shrink-0">
@@ -453,7 +475,8 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             <thead>
               <tr className="bg-[#F8F9FD] border-b border-[#E5E8F4] text-xs font-semibold text-[#555C78]">
                 <th className="px-6 py-3.5">Modulo</th>
-                <th className="px-4 py-3.5 text-right">Percorso</th>
+                <th className="px-4 py-3.5 text-right">Sezione</th>
+                <th className="px-4 py-3.5 text-right">Consolidamento</th>
                 <th className="px-4 py-3.5 text-right">Precisione</th>
                 <th className="px-4 py-3.5 text-right">Scarto migliore</th>
                 <th className="px-6 py-3.5 text-right">Sigillo</th>
@@ -463,14 +486,31 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
               {SOLFEGGIO_MODULES.map((mod) => {
                 const p = solfeggioProg[mod.id];
                 const m = p.mastery;
+                const pathLabel =
+                  mod.courseType === 'rhythmic'
+                    ? 'Ritmico'
+                    : mod.sectionId
+                      ? `Sez. ${mod.sectionId} · ${MELODIC_SECTION_MAP[mod.sectionId].shortTitle}`
+                      : 'Melodico';
                 return (
                   <tr key={mod.id} className="hover:bg-[#FAFBFD]">
                     <td className="px-6 py-3.5">
-                      <span className="font-mono text-xs text-[#5562C8] mr-2">{mod.code}</span>
+                      <span
+                        className={`font-mono text-xs mr-2 ${
+                          mod.courseType === 'melodic' ? 'text-[#9E4F7E]' : 'text-[#5562C8]'
+                        }`}
+                      >
+                        {mod.code}
+                      </span>
                       <span className="font-semibold text-[#171A2B]">{mod.title}</span>
                     </td>
-                    <td className="px-4 py-3.5 text-right text-xs text-[#555C78]">
-                      {mod.courseType === 'rhythmic' ? 'Ritmico' : 'Melodico'}
+                    <td className="px-4 py-3.5 text-right text-xs text-[#555C78] whitespace-nowrap">
+                      {pathLabel}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono tabular-nums text-xs">
+                      <span className={p.consolidated ? 'font-semibold text-[#0F7B55]' : 'text-[#555C78]'}>
+                        {Math.min(p.qualifiedPasses, p.requiredPasses)}/{p.requiredPasses}
+                      </span>
                     </td>
                     <td className="px-4 py-3.5 text-right font-mono tabular-nums text-[#171A2B]">
                       {m ? `${m.bestAccuracyPct}%` : '—'}

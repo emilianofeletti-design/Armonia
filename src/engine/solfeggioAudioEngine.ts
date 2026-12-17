@@ -790,10 +790,12 @@ function scheduleMelodicReferenceIntro(
   nodesOut: AudioNode[],
   guideTimbre: MelodicGuideTimbre = 'voice',
   firstNoteLabel?: string | null,
+  tonicMode: 'major' | 'minor' = 'major',
 ): void {
-  // Tonic major triad arpeggio on warm guide piano cadencing onto the sustained first note
+  // Tonic triad arpeggio (major +4 or minor +3) on warm guide piano cadencing onto the sustained first note
+  const thirdInterval = tonicMode === 'minor' ? 3 : 4;
   scheduleGuideTone(ctx, tonicMidi, startSec + 0.0, 0.32, nodesOut, 0.14);
-  scheduleGuideTone(ctx, tonicMidi + 4, startSec + 0.34, 0.32, nodesOut, 0.13);
+  scheduleGuideTone(ctx, tonicMidi + thirdInterval, startSec + 0.34, 0.32, nodesOut, 0.13);
   scheduleGuideTone(ctx, tonicMidi + 7, startSec + 0.68, 0.34, nodesOut, 0.13);
   if (guideTimbre === 'voice') {
     scheduleVocalSolfeggioNote(ctx, firstNoteMidi, startSec + 1.08, 0.96, nodesOut, {
@@ -812,6 +814,7 @@ export async function playMelodicReferenceCue(
   octaveShift: MelodicVoiceOctaveShift = 0,
   guideTimbre: MelodicGuideTimbre = 'voice',
   firstNoteLabel?: string | null,
+  tonicMode: 'major' | 'minor' = 'major',
 ): Promise<{ durationMs: number; stop: () => void }> {
   const ctx = await getWarmSolfeggioAudioContext(existingCtx);
   const createdNodes: AudioNode[] = [];
@@ -823,6 +826,7 @@ export async function playMelodicReferenceCue(
     createdNodes,
     guideTimbre,
     firstNoteLabel,
+    tonicMode,
   );
   return {
     durationMs: 2250,
@@ -964,6 +968,7 @@ export async function startSolfeggioExerciseClock(
       createdNodes,
       guideTimbre,
       firstSoundedEvent?.noteLabel ?? null,
+      exercise.tonicMode ?? 'major',
     );
   }
 
