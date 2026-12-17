@@ -21,23 +21,28 @@ import type {
   SolfeggioModuleId,
   SolfeggioModuleMastery,
   SolfeggioModuleProgression,
+  SolfeggioSectionDef,
+  SolfeggioSectionId,
   TimeSignatureSpec,
 } from './solfeggioTypes';
 
 export const TICKS_PER_QUARTER = 960;
 
 export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
-  // ── 01. PERCORSO RITMICO (Propedeutico) ───────────────────────────────────
+  // ── 01. PERCORSO RITMICO (14 Livelli in 5 Sezioni Didattiche) ─────────────
+  // SEZIONE A — Pulsazione & Suddivisione Binaria (R1–R3)
   {
     id: 'ritmico-1',
     courseType: 'rhythmic',
+    sectionId: 'A',
     order: 1,
     code: 'R1',
-    title: 'Pulsazione & Valori Base',
-    subtitle: 'Semibreve, minima, semiminima e pause in 4/4',
+    title: 'Pulsazione & Valori Interi',
+    subtitle: 'Semiminime, minime e semibrevi stabili in 4/4',
     description:
-      'Interiorizza la pulsazione regolare battendo le mani o suonando figure da 1, 2 e 4 tempi con pause chiare sul quarto.',
-    focusSummary: '4/4 · Semiminime, minime, semibrevi e pause',
+      'Interiorizza la pulsazione regolare in 4/4 su valori interi da 1, 2 e 4 tempi senza pause impreviste, costruendo un appoggio costante sul battere.',
+    focusSummary: '4/4 · Semiminime, minime e semibrevi sul battere',
+    didacticGoal: 'Stabilità della pulsazione regolare su valori interi (1, 2 e 4 tempi)',
     defaultBars: 4,
     defaultAnchorBars: 0,
     defaultBpm: 72,
@@ -54,21 +59,24 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
   {
     id: 'ritmico-2',
     courseType: 'rhythmic',
+    sectionId: 'A',
     order: 2,
     code: 'R2',
-    title: 'Suddivisioni in Crome & Pause',
-    subtitle: 'Coppie di ottavi, levare e tempi binari (2/4, 4/4)',
+    title: 'Pause & Tempi Semplici',
+    subtitle: 'Pause di semiminima e minima in 2/4, 3/4 e 4/4',
     description:
-      'Controlla la divisione binaria del battito alternando semiminime, coppie di crome e pause improvvise sul battere o sul levare.',
-    focusSummary: '4/4 & 2/4 · Crome, pause di quarto e attacchi in levare',
-    defaultBars: 5,
+      'Gestisci il silenzio misurato con pause di quarto e di metà adattando gli accenti principali ai metri binari (2/4, 4/4) e ternario semplice (3/4).',
+    focusSummary: '2/4, 3/4, 4/4 · Pause di quarto/metà e accenti metrici',
+    didacticGoal: 'Controllo del silenzio misurato e cambio di accento tra 2/4, 3/4 e 4/4',
+    defaultBars: 4,
     defaultAnchorBars: 0,
-    defaultBpm: 74,
-    minBpm: 52,
-    maxBpm: 112,
+    defaultBpm: 72,
+    minBpm: 50,
+    maxBpm: 108,
     timeSignatures: [
-      { numerator: 4, denominator: 4 },
       { numerator: 2, denominator: 4 },
+      { numerator: 3, denominator: 4 },
+      { numerator: 4, denominator: 4 },
     ],
     prerequisiteModuleId: 'ritmico-1',
     unlockMinAccuracyPct: 80,
@@ -80,52 +88,339 @@ export const SOLFEGGIO_MODULES: SolfeggioModuleDef[] = [
   {
     id: 'ritmico-3',
     courseType: 'rhythmic',
+    sectionId: 'A',
     order: 3,
     code: 'R3',
-    title: 'Tempi Ternari & Punti di Valore',
-    subtitle: 'Valzer in 3/4, note puntate e legature di valore',
+    title: 'Suddivisione Binaria (Crome)',
+    subtitle: 'Coppie regolari di ottavi sul battere in 2/4, 3/4 e 4/4',
     description:
-      'Padroneggia la cadenza ternaria in 3/4, il prolungamento del punto di valore (minima e semiminima col punto) e le legature tra battiti.',
-    focusSummary: '3/4 & 4/4 · Note puntate, pause puntate e legature',
+      'Dividi ogni pulsazione in due crome perfettamente uguali (ta-ti) alternandole a semiminime, minime e pause di quarto senza accelerare.',
+    focusSummary: '2/4, 3/4, 4/4 · Coppie di crome regolari in battere',
+    didacticGoal: 'Precisione della suddivisione binaria (crome in battere) a tempo costante',
     defaultBars: 6,
     defaultAnchorBars: 0,
     defaultBpm: 74,
     minBpm: 52,
     maxBpm: 112,
     timeSignatures: [
-      { numerator: 3, denominator: 4 },
       { numerator: 4, denominator: 4 },
+      { numerator: 3, denominator: 4 },
+      { numerator: 2, denominator: 4 },
     ],
     prerequisiteModuleId: 'ritmico-2',
+    unlockMinAccuracyPct: 80,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 115,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 66,
+  },
+
+  // SEZIONE B — Contrattempo, Legature & Punto di Valore (R4–R6)
+  {
+    id: 'ritmico-4',
+    courseType: 'rhythmic',
+    sectionId: 'B',
+    order: 4,
+    code: 'R4',
+    title: 'Contrattempo di Croma',
+    subtitle: 'Pausa di croma sul battere e attacco preciso sul levare',
+    description:
+      'Allena l’attacco in levare (pausa di croma + croma) mantenendo saldo il battito interiore senza anticipare il colpo.',
+    focusSummary: '2/4 & 4/4 · Pause di croma e attacchi in levare',
+    didacticGoal: 'Stabilità dell’attacco in levare (contrattempo di croma)',
+    defaultBars: 6,
+    defaultAnchorBars: 0,
+    defaultBpm: 72,
+    minBpm: 50,
+    maxBpm: 110,
+    timeSignatures: [
+      { numerator: 4, denominator: 4 },
+      { numerator: 2, denominator: 4 },
+    ],
+    prerequisiteModuleId: 'ritmico-3',
+    unlockMinAccuracyPct: 82,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 110,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 68,
+  },
+  {
+    id: 'ritmico-5',
+    courseType: 'rhythmic',
+    sectionId: 'B',
+    order: 5,
+    code: 'R5',
+    title: 'Legature di Valore',
+    subtitle: 'Legature interne alla misura e a cavallo di stanghetta',
+    description:
+      'Senti il battere senza ribatterlo: esercita legature tra tempi interni e legature a cavallo di battuta tra una misura e la successiva.',
+    focusSummary: '3/4 & 4/4 · Legature interne e a cavallo di battuta',
+    didacticGoal: 'Tenuta del suono sulle legature interne e oltre la stanghetta',
+    defaultBars: 6,
+    defaultAnchorBars: 0,
+    defaultBpm: 74,
+    minBpm: 52,
+    maxBpm: 112,
+    timeSignatures: [
+      { numerator: 4, denominator: 4 },
+      { numerator: 3, denominator: 4 },
+    ],
+    prerequisiteModuleId: 'ritmico-4',
+    unlockMinAccuracyPct: 82,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 108,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 68,
+  },
+  {
+    id: 'ritmico-6',
+    courseType: 'rhythmic',
+    sectionId: 'B',
+    order: 6,
+    code: 'R6',
+    title: 'Punto di Valore',
+    subtitle: 'Minima puntata e cellula semiminima puntata + croma',
+    description:
+      'Domina il prolungamento del punto di valore, curando l’esatta collocazione della croma in levare dopo la semiminima puntata.',
+    focusSummary: '3/4 & 4/4 · Minima puntata e semiminima puntata + croma',
+    didacticGoal: 'Precisione della cellula semiminima puntata + croma in 3/4 e 4/4',
+    defaultBars: 6,
+    defaultAnchorBars: 0,
+    defaultBpm: 74,
+    minBpm: 52,
+    maxBpm: 112,
+    timeSignatures: [
+      { numerator: 4, denominator: 4 },
+      { numerator: 3, denominator: 4 },
+    ],
+    prerequisiteModuleId: 'ritmico-5',
     unlockMinAccuracyPct: 82,
     unlockMinPitchAccuracyPct: 0,
     unlockMaxMeanDeltaMs: 105,
     unlockRequiredPasses: 5,
     unlockMinBpm: 68,
   },
+
+  // SEZIONE C — Suddivisione in Sedicesimi (R7–R9)
   {
-    id: 'ritmico-4',
+    id: 'ritmico-7',
     courseType: 'rhythmic',
-    order: 4,
-    code: 'R4',
-    title: 'Sincopi, Terzine & 6/8',
-    subtitle: 'Gruppi irregolari, sincopi, semicrome e tempo composto',
+    sectionId: 'C',
+    order: 7,
+    code: 'R7',
+    title: 'Semicrome: Quartine Regolari',
+    subtitle: 'Quartine di 4 semicrome alternate a crome e quarti',
     description:
-      'Affronta le figure ritmiche avanzate del repertorio: terzine di crome, quartine di semicrome, sincopi e andamento composto in 6/8.',
-    focusSummary: '4/4 & 6/8 · Terzine, semicrome, sincopi',
+      'Sviluppa la suddivisione quaternaria regolare (ti-ri-ti-ri) passando con fluidità tra quarti, coppie di crome e quartine di semicrome.',
+    focusSummary: '2/4 & 4/4 · Quartine regolari di semicrome',
+    didacticGoal: 'Uniformità e controllo motorio della quartina di semicrome',
+    defaultBars: 6,
+    defaultAnchorBars: 0,
+    defaultBpm: 68,
+    minBpm: 48,
+    maxBpm: 106,
+    timeSignatures: [
+      { numerator: 4, denominator: 4 },
+      { numerator: 2, denominator: 4 },
+    ],
+    prerequisiteModuleId: 'ritmico-6',
+    unlockMinAccuracyPct: 82,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 105,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 64,
+  },
+  {
+    id: 'ritmico-8',
+    courseType: 'rhythmic',
+    sectionId: 'C',
+    order: 8,
+    code: 'R8',
+    title: 'Cellule di Semicrome (Galoppi)',
+    subtitle: 'Croma + 2 semicrome e 2 semicrome + croma',
+    description:
+      'Distingui con chiarezza il galoppo dritto (ottavo + due sedicesimi) dal galoppo inverso (due sedicesimi + ottavo) dentro la stessa frase.',
+    focusSummary: '2/4 & 4/4 · Cellule 8+16+16 e 16+16+8 (galoppi)',
+    didacticGoal: 'Articolazione netta delle figure croma+2 semicrome e 2 semicrome+croma',
+    defaultBars: 6,
+    defaultAnchorBars: 0,
+    defaultBpm: 68,
+    minBpm: 48,
+    maxBpm: 106,
+    timeSignatures: [
+      { numerator: 4, denominator: 4 },
+      { numerator: 2, denominator: 4 },
+    ],
+    prerequisiteModuleId: 'ritmico-7',
+    unlockMinAccuracyPct: 84,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 100,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 64,
+  },
+  {
+    id: 'ritmico-9',
+    courseType: 'rhythmic',
+    sectionId: 'C',
+    order: 9,
+    code: 'R9',
+    title: 'Croma Puntata & Pause di 16°',
+    subtitle: 'Ritmo puntato stretto (8. + 16) e pausa di semicroma',
+    description:
+      'Controlla lo scatto preciso della croma puntata seguita da semicroma senza trasformarla in terzina, insieme alla pausa di semicroma sul battere.',
+    focusSummary: '2/4 & 4/4 · Croma puntata + semicroma e pause di 16°',
+    didacticGoal: 'Esattezza del rapporto 3:1 (croma puntata + 16°) e pausa di semicroma',
+    defaultBars: 6,
+    defaultAnchorBars: 0,
+    defaultBpm: 66,
+    minBpm: 48,
+    maxBpm: 104,
+    timeSignatures: [
+      { numerator: 4, denominator: 4 },
+      { numerator: 2, denominator: 4 },
+    ],
+    prerequisiteModuleId: 'ritmico-8',
+    unlockMinAccuracyPct: 84,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 100,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 64,
+  },
+
+  // SEZIONE D — Sincopi & Gruppi Irregolari (R10–R11)
+  {
+    id: 'ritmico-10',
+    courseType: 'rhythmic',
+    sectionId: 'D',
+    order: 10,
+    code: 'R10',
+    title: 'Sincopi Regolari & Brevi',
+    subtitle: 'Sincope breve (8–4–8), sincope larga (4–2–4) e legature',
+    description:
+      'Sposta l’accento sul tempo debole con sincopi brevi croma-semiminima-croma, sincopi larghe e legature sincopate sul levare.',
+    focusSummary: '4/4 · Sincopi brevi (8-4-8), larghe (4-2-4) e legature',
+    didacticGoal: 'Padronanza dello spostamento d’accento nelle sincopi brevi e larghe',
+    defaultBars: 6,
+    defaultAnchorBars: 0,
+    defaultBpm: 74,
+    minBpm: 52,
+    maxBpm: 114,
+    timeSignatures: [{ numerator: 4, denominator: 4 }],
+    prerequisiteModuleId: 'ritmico-9',
+    unlockMinAccuracyPct: 84,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 98,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 68,
+  },
+  {
+    id: 'ritmico-11',
+    courseType: 'rhythmic',
+    sectionId: 'D',
+    order: 11,
+    code: 'R11',
+    title: 'Terzine & Alternanza 2↔3',
+    subtitle: 'Terzine di crome alternate direttamente a coppie di crome',
+    description:
+      'Passa senza esitazioni dalla suddivisione binaria (2 crome) a quella ternaria (terzina di crome) sullo stesso battito stabile.',
+    focusSummary: '3/4 & 4/4 · Terzine di crome e cambio diretto binario↔ternario',
+    didacticGoal: 'Cambio istantaneo tra suddivisione binaria e terzina a pulsazione fissa',
+    defaultBars: 6,
+    defaultAnchorBars: 0,
+    defaultBpm: 72,
+    minBpm: 52,
+    maxBpm: 112,
+    timeSignatures: [
+      { numerator: 4, denominator: 4 },
+      { numerator: 3, denominator: 4 },
+    ],
+    prerequisiteModuleId: 'ritmico-10',
+    unlockMinAccuracyPct: 85,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 96,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 68,
+  },
+
+  // SEZIONE E — Tempi Composti & Asimmetrici (R12–R14)
+  {
+    id: 'ritmico-12',
+    courseType: 'rhythmic',
+    sectionId: 'E',
+    order: 12,
+    code: 'R12',
+    title: 'Tempo Composto 6/8',
+    subtitle: 'Due movimenti ternari: terzine, quarto+croma e nera puntata',
+    description:
+      'Interiorizza la pulsazione ternaria del 6/8 (2 movimenti di semiminima puntata) alternando gruppi di 3 crome, quarto+croma, croma+quarto e pause.',
+    focusSummary: '6/8 · 2 movimenti ternari, nera puntata, 4+8 e 8+4',
+    didacticGoal: 'Fluenza metrica nel tempo composto binario (6/8)',
     defaultBars: 6,
     defaultAnchorBars: 0,
     defaultBpm: 76,
-    minBpm: 55,
+    minBpm: 54,
     maxBpm: 116,
-    timeSignatures: [
-      { numerator: 4, denominator: 4 },
-      { numerator: 6, denominator: 8 },
-    ],
-    prerequisiteModuleId: 'ritmico-3',
+    timeSignatures: [{ numerator: 6, denominator: 8 }],
+    prerequisiteModuleId: 'ritmico-11',
     unlockMinAccuracyPct: 85,
     unlockMinPitchAccuracyPct: 0,
     unlockMaxMeanDeltaMs: 95,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 70,
+  },
+  {
+    id: 'ritmico-13',
+    courseType: 'rhythmic',
+    sectionId: 'E',
+    order: 13,
+    code: 'R13',
+    title: 'Tempi Composti 9/8 & 12/8',
+    subtitle: 'Tre e quattro movimenti ternari con semicrome nel composto',
+    description:
+      'Estendi la lettura composta ai metri ampi 9/8 (3 movimenti) e 12/8 (4 movimenti) introducendo suddivisioni in semicrome all’interno del movimento ternario.',
+    focusSummary: '9/8 & 12/8 · 3/4 mov. ternari e suddivisioni in sedicesimi',
+    didacticGoal: 'Lettura estesa in 9/8 e 12/8 con cellule di semicrome composte',
+    defaultBars: 6,
+    defaultAnchorBars: 0,
+    defaultBpm: 72,
+    minBpm: 52,
+    maxBpm: 110,
+    timeSignatures: [
+      { numerator: 9, denominator: 8 },
+      { numerator: 12, denominator: 8 },
+    ],
+    prerequisiteModuleId: 'ritmico-12',
+    unlockMinAccuracyPct: 85,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 95,
+    unlockRequiredPasses: 5,
+    unlockMinBpm: 68,
+  },
+  {
+    id: 'ritmico-14',
+    courseType: 'rhythmic',
+    sectionId: 'E',
+    order: 14,
+    code: 'R14',
+    title: 'Tempi Dispari & Sintesi (5/4 · 7/8)',
+    subtitle: 'Metri asimmetrici (3+2, 2+3, 2+2+3, 3+2+2) e sintesi finale',
+    description:
+      'Completa il percorso ritmico padroneggiando i metri dispari del repertorio moderno (5/4 e 7/8) con raggruppamenti dichiarati e tutte le figure studiate.',
+    focusSummary: '5/4 (3+2/2+3) & 7/8 (2+2+3/3+2+2) · Sintesi ritmica completa',
+    didacticGoal: 'Padronanza dei tempi asimmetrici 5/4 e 7/8 e sintesi ritmica avanzata',
+    defaultBars: 6,
+    defaultAnchorBars: 0,
+    defaultBpm: 74,
+    minBpm: 54,
+    maxBpm: 114,
+    timeSignatures: [
+      { numerator: 5, denominator: 4 },
+      { numerator: 7, denominator: 8 },
+    ],
+    prerequisiteModuleId: 'ritmico-13',
+    unlockMinAccuracyPct: 86,
+    unlockMinPitchAccuracyPct: 0,
+    unlockMaxMeanDeltaMs: 92,
     unlockRequiredPasses: 5,
     unlockMinBpm: 70,
   },
@@ -583,6 +878,88 @@ export const MELODIC_SECTIONS: MelodicSectionDef[] = [
   },
 ];
 
+export const RHYTHMIC_SECTIONS: SolfeggioSectionDef[] = [
+  {
+    id: 'A',
+    courseType: 'rhythmic',
+    code: 'Sez. A',
+    shortTitle: 'Pulsazione & Crome',
+    title: 'Sezione A · Pulsazione, Pause & Crome',
+    subtitle: 'Valori interi, pause misurate, 2/4, 3/4, 4/4 e coppie di crome',
+    objectiveSummary:
+      'Costruisci una pulsazione solida sui tempi semplici e padroneggia la suddivisione binaria regolare prima di introdurre il levare.',
+    prerequisiteSectionId: null,
+    entryModuleId: 'ritmico-1',
+    skipExamModuleId: null,
+    moduleIds: ['ritmico-1', 'ritmico-2', 'ritmico-3'],
+  },
+  {
+    id: 'B',
+    courseType: 'rhythmic',
+    code: 'Sez. B',
+    shortTitle: 'Punto & Legature',
+    title: 'Sezione B · Contrattempo, Legature & Punto',
+    subtitle: 'Attacchi in levare, legature a cavallo di battuta e punto di valore',
+    objectiveSummary:
+      'Supera la dipendenza dal battere padroneggiando il contrattempo di croma, le legature oltre la stanghetta e la semiminima puntata.',
+    prerequisiteSectionId: 'A',
+    entryModuleId: 'ritmico-4',
+    skipExamModuleId: 'ritmico-3',
+    moduleIds: ['ritmico-4', 'ritmico-5', 'ritmico-6'],
+  },
+  {
+    id: 'C',
+    courseType: 'rhythmic',
+    code: 'Sez. C',
+    shortTitle: 'Semicrome',
+    title: 'Sezione C · Suddivisione in Sedicesimi',
+    subtitle: 'Quartine regolari, galoppi (8+16+16 / 16+16+8) e croma puntata',
+    objectiveSummary:
+      'Isola una cellula di semicrome alla volta fino a controllare con precisione il rapporto 3:1 e le pause di sedicesimo.',
+    prerequisiteSectionId: 'B',
+    entryModuleId: 'ritmico-7',
+    skipExamModuleId: 'ritmico-6',
+    moduleIds: ['ritmico-7', 'ritmico-8', 'ritmico-9'],
+  },
+  {
+    id: 'D',
+    courseType: 'rhythmic',
+    code: 'Sez. D',
+    shortTitle: 'Sincopi & Terzine',
+    title: 'Sezione D · Sincopi & Gruppi Irregolari',
+    subtitle: 'Sincopi brevi e larghe, legature sincopate e alternanza 2↔3',
+    objectiveSummary:
+      'Gestisci lo spostamento dell’accento metrico nelle sincopi e passa istantaneamente tra suddivisione binaria e terzina di crome.',
+    prerequisiteSectionId: 'C',
+    entryModuleId: 'ritmico-10',
+    skipExamModuleId: 'ritmico-9',
+    moduleIds: ['ritmico-10', 'ritmico-11'],
+  },
+  {
+    id: 'E',
+    courseType: 'rhythmic',
+    code: 'Sez. E',
+    shortTitle: 'Tempi Composti',
+    title: 'Sezione E · Tempi Composti & Dispari',
+    subtitle: '6/8, 9/8, 12/8 con sedicesimi e metri asimmetrici 5/4 & 7/8',
+    objectiveSummary:
+      'Affronta il repertorio ritmico completo dai tempi composti ternari ai metri dispari con raggruppamenti asimmetrici.',
+    prerequisiteSectionId: 'D',
+    entryModuleId: 'ritmico-12',
+    skipExamModuleId: 'ritmico-11',
+    moduleIds: ['ritmico-12', 'ritmico-13', 'ritmico-14'],
+  },
+];
+
+export const RHYTHMIC_SECTION_MAP: Record<SolfeggioSectionId, SolfeggioSectionDef> =
+  RHYTHMIC_SECTIONS.reduce(
+    (acc, sec) => {
+      acc[sec.id] = sec;
+      return acc;
+    },
+    {} as Record<SolfeggioSectionId, SolfeggioSectionDef>,
+  );
+
 export const MELODIC_SECTION_MAP: Record<MelodicSectionId, MelodicSectionDef> =
   MELODIC_SECTIONS.reduce(
     (acc, sec) => {
@@ -607,6 +984,23 @@ export function getModulesByCourse(courseType: SolfeggioCourseType): SolfeggioMo
 
 export function getMelodicModulesBySection(sectionId: MelodicSectionId): SolfeggioModuleDef[] {
   return MELODIC_SECTION_MAP[sectionId].moduleIds.map((id) => SOLFEGGIO_MODULE_MAP[id]);
+}
+
+export function getRhythmicModulesBySection(sectionId: SolfeggioSectionId): SolfeggioModuleDef[] {
+  return RHYTHMIC_SECTION_MAP[sectionId].moduleIds.map((id) => SOLFEGGIO_MODULE_MAP[id]);
+}
+
+export function getSectionsForCourse(courseType: SolfeggioCourseType): SolfeggioSectionDef[] {
+  return courseType === 'rhythmic' ? RHYTHMIC_SECTIONS : MELODIC_SECTIONS;
+}
+
+export function getModulesBySection(
+  courseType: SolfeggioCourseType,
+  sectionId: SolfeggioSectionId,
+): SolfeggioModuleDef[] {
+  return courseType === 'rhythmic'
+    ? getRhythmicModulesBySection(sectionId)
+    : getMelodicModulesBySection(sectionId);
 }
 
 export function getDefaultModuleForCourse(courseType: SolfeggioCourseType): SolfeggioModuleId {
@@ -746,8 +1140,39 @@ const CELL_SIXTEENTH_QUAD: RhythmicCell = [
   { figureDuration: 16, dots: 0, isRest: false },
   { figureDuration: 16, dots: 0, isRest: false },
 ];
+const CELL_EIGHTH_TWO_16: RhythmicCell = [
+  { figureDuration: 8, dots: 0, isRest: false },
+  { figureDuration: 16, dots: 0, isRest: false },
+  { figureDuration: 16, dots: 0, isRest: false },
+];
+const CELL_TWO_16_EIGHTH: RhythmicCell = [
+  { figureDuration: 16, dots: 0, isRest: false },
+  { figureDuration: 16, dots: 0, isRest: false },
+  { figureDuration: 8, dots: 0, isRest: false },
+];
+const CELL_DOTTED_8_16: RhythmicCell = [
+  { figureDuration: 8, dots: 1, isRest: false },
+  { figureDuration: 16, dots: 0, isRest: false },
+];
+const CELL_REST16_THREE_16: RhythmicCell = [
+  { figureDuration: 16, dots: 0, isRest: true },
+  { figureDuration: 16, dots: 0, isRest: false },
+  { figureDuration: 16, dots: 0, isRest: false },
+  { figureDuration: 16, dots: 0, isRest: false },
+];
+const CELL_SYNC_TIE_EIGHTH: RhythmicCell = [
+  { figureDuration: 8, dots: 0, isRest: false },
+  { figureDuration: 8, dots: 0, isRest: false },
+  { figureDuration: 8, dots: 0, isRest: false, isTiedContinuation: true },
+  { figureDuration: 8, dots: 0, isRest: false },
+];
+const CELL_SYNC_Q_HALF_Q: RhythmicCell = [
+  { figureDuration: 4, dots: 0, isRest: false },
+  { figureDuration: 2, dots: 0, isRest: false },
+  { figureDuration: 4, dots: 0, isRest: false },
+];
 
-// 6/8 compound cells (each 1.5 quarter = 1440 ticks)
+// Compound beat cells (each 1.5 quarter = 1440 ticks, used in 6/8, 9/8, 12/8 & ternary group of 7/8)
 const CELL_68_THREE_EIGHTHS: RhythmicCell = [
   { figureDuration: 8, dots: 0, isRest: false },
   { figureDuration: 8, dots: 0, isRest: false },
@@ -763,6 +1188,17 @@ const CELL_68_EIGHTH_Q: RhythmicCell = [
   { figureDuration: 8, dots: 0, isRest: false },
   { figureDuration: 4, dots: 0, isRest: false },
 ];
+const CELL_68_EIGHTH_2_16_EIGHTH: RhythmicCell = [
+  { figureDuration: 8, dots: 0, isRest: false },
+  { figureDuration: 16, dots: 0, isRest: false },
+  { figureDuration: 16, dots: 0, isRest: false },
+  { figureDuration: 8, dots: 0, isRest: false },
+];
+const CELL_68_DOTTED8_16_EIGHTH: RhythmicCell = [
+  { figureDuration: 8, dots: 1, isRest: false },
+  { figureDuration: 16, dots: 0, isRest: false },
+  { figureDuration: 8, dots: 0, isRest: false },
+];
 
 function buildRhythmicBarAtoms(
   moduleId: SolfeggioModuleId,
@@ -770,136 +1206,412 @@ function buildRhythmicBarAtoms(
   barIndex: number,
   barsCount: number,
   rng: () => number,
+  options?: { startsWithBarlineTie?: boolean; asymmetricVariant?: 0 | 1 },
 ): RhythmicAtomSpec[] {
   const isFinalBar = barIndex === barsCount - 1;
   const barTicks = Math.round((ts.numerator * 4 * TICKS_PER_QUARTER) / ts.denominator);
+  const asymmetricVariant = options?.asymmetricVariant ?? 0;
 
-  if (ts.numerator === 6 && ts.denominator === 8) {
-    // Two 1440-tick compound groups
-    const pool: RhythmicCell[] =
-      moduleId === 'ritmico-4'
-        ? [CELL_68_THREE_EIGHTHS, CELL_68_Q_EIGHTH, CELL_68_DOTTED_Q, CELL_68_EIGHTH_Q, CELL_68_DOTTED_Q_REST]
-        : [CELL_68_THREE_EIGHTHS, CELL_68_Q_EIGHTH, CELL_68_DOTTED_Q];
-    const g1 = pool[Math.floor(rng() * (pool.length - (pool.includes(CELL_68_DOTTED_Q_REST) ? 1 : 0)))];
-    const g2 = isFinalBar ? CELL_68_DOTTED_Q : pool[Math.floor(rng() * pool.length)];
-    const atoms = [...g1, ...g2];
-    if (isFinalBar || atoms.every((a) => a.isRest)) {
-      return [...CELL_68_THREE_EIGHTHS, ...CELL_68_DOTTED_Q];
+  // Compound ternary meters: 6/8 (2 groups), 9/8 (3 groups), 12/8 (4 groups)
+  if (ts.denominator === 8 && (ts.numerator === 6 || ts.numerator === 9 || ts.numerator === 12)) {
+    const groupCount = ts.numerator / 3;
+    const isExtendedCompound = moduleId === 'ritmico-13';
+    const pool: RhythmicCell[] = isExtendedCompound
+      ? [
+          CELL_68_THREE_EIGHTHS,
+          CELL_68_Q_EIGHTH,
+          CELL_68_DOTTED_Q,
+          CELL_68_EIGHTH_Q,
+          CELL_68_EIGHTH_2_16_EIGHTH,
+          CELL_68_DOTTED8_16_EIGHTH,
+        ]
+      : [
+          CELL_68_THREE_EIGHTHS,
+          CELL_68_Q_EIGHTH,
+          CELL_68_DOTTED_Q,
+          CELL_68_EIGHTH_Q,
+          CELL_68_DOTTED_Q_REST,
+        ];
+
+    const atoms: RhythmicAtomSpec[] = [];
+    for (let g = 0; g < groupCount; g++) {
+      if (isFinalBar && g === groupCount - 1) {
+        atoms.push(...CELL_68_DOTTED_Q);
+        continue;
+      }
+      if (g === 0) {
+        // Avoid starting a bar with a full dotted-quarter rest
+        const nonRestPool = pool.filter((c) => !c.every((a) => a.isRest));
+        atoms.push(...nonRestPool[Math.floor(rng() * nonRestPool.length)]);
+      } else {
+        const chosen = pool[Math.floor(rng() * pool.length)];
+        if (chosen === CELL_68_DOTTED_Q_REST && atoms.every((a) => a.isRest)) {
+          atoms.push(...CELL_68_THREE_EIGHTHS);
+        } else {
+          atoms.push(...chosen);
+        }
+      }
     }
-    return atoms;
+    return ensureAtLeastOneSoundedNote(atoms);
+  }
+
+  // Asymmetric 7/8 (grouped 2+2+3 when variant=0, or 3+2+2 when variant=1)
+  if (ts.numerator === 7 && ts.denominator === 8) {
+    const groupOrder: Array<2 | 3> = asymmetricVariant === 0 ? [2, 2, 3] : [3, 2, 2];
+    const binaryPool: RhythmicCell[] = [
+      CELL_EIGHTH_PAIR,
+      CELL_Q_NOTE,
+      CELL_EIGHTH_TWO_16,
+      CELL_EIGHTH_PAIR,
+    ];
+    const ternaryPool: RhythmicCell[] = [
+      CELL_68_THREE_EIGHTHS,
+      CELL_68_Q_EIGHTH,
+      CELL_68_EIGHTH_Q,
+      CELL_68_DOTTED_Q,
+    ];
+    const atoms: RhythmicAtomSpec[] = [];
+    for (let g = 0; g < groupOrder.length; g++) {
+      const size = groupOrder[g];
+      if (isFinalBar && g === groupOrder.length - 1) {
+        atoms.push(...(size === 3 ? CELL_68_DOTTED_Q : CELL_Q_NOTE));
+      } else if (size === 3) {
+        atoms.push(...ternaryPool[Math.floor(rng() * ternaryPool.length)]);
+      } else {
+        atoms.push(...binaryPool[Math.floor(rng() * binaryPool.length)]);
+      }
+    }
+    return ensureAtLeastOneSoundedNote(atoms);
+  }
+
+  // Asymmetric 5/4 (grouped 3+2 when variant=0, or 2+3 when variant=1)
+  if (ts.numerator === 5 && ts.denominator === 4) {
+    const atoms: RhythmicAtomSpec[] = [];
+    const groupOrder: Array<2 | 3> = asymmetricVariant === 0 ? [3, 2] : [2, 3];
+    for (let g = 0; g < groupOrder.length; g++) {
+      let rem = groupOrder[g] * TICKS_PER_QUARTER;
+      if (isFinalBar && g === groupOrder.length - 1) {
+        if (rem === 1920) {
+          atoms.push(...CELL_HALF_NOTE);
+        } else {
+          atoms.push(...CELL_Q_NOTE, ...CELL_HALF_NOTE);
+        }
+        continue;
+      }
+      while (rem > 0) {
+        const r = rng();
+        if (rem >= 1920 && r < 0.34) {
+          atoms.push(...(r < 0.18 ? CELL_DOTTED_Q_EIGHTH : CELL_HALF_NOTE));
+          rem -= 1920;
+        } else if (r < 0.56) {
+          atoms.push(...CELL_EIGHTH_PAIR);
+          rem -= 960;
+        } else if (r < 0.72) {
+          atoms.push(...CELL_TRIPLET);
+          rem -= 960;
+        } else if (r < 0.84) {
+          atoms.push(...CELL_EIGHTH_TWO_16);
+          rem -= 960;
+        } else {
+          atoms.push(...CELL_Q_NOTE);
+          rem -= 960;
+        }
+      }
+    }
+    return ensureAtLeastOneSoundedNote(atoms);
   }
 
   // Simple meters (2/4 -> 1920, 3/4 -> 2880, 4/4 -> 3840)
   let remaining = barTicks;
   const atoms: RhythmicAtomSpec[] = [];
 
+  // R1: Pulsazione & Valori Interi (4/4: quarters, halves, whole — NO rests so beginners lock onto pure pulse)
   if (moduleId === 'ritmico-1') {
     if (isFinalBar) {
       return rng() > 0.5
         ? [...CELL_HALF_NOTE, ...CELL_HALF_NOTE]
         : [...CELL_Q_NOTE, ...CELL_Q_NOTE, ...CELL_HALF_NOTE];
     }
-    if (barIndex === 1 && rng() > 0.65) {
+    if (barIndex === 1 && rng() > 0.58) {
       return [...CELL_WHOLE_NOTE];
     }
     while (remaining > 0) {
-      const canHalf = remaining >= 1920 && rng() > 0.55;
-      if (canHalf) {
-        const useRest = atoms.some((a) => !a.isRest) && rng() > 0.72;
-        const cell = useRest ? CELL_HALF_REST : CELL_HALF_NOTE;
-        atoms.push(...cell);
+      if (remaining >= 1920 && rng() > 0.55) {
+        atoms.push(...CELL_HALF_NOTE);
         remaining -= 1920;
       } else {
-        const useRest = atoms.some((a) => !a.isRest) && remaining > 960 && rng() > 0.72;
-        const cell = useRest ? CELL_Q_REST : CELL_Q_NOTE;
-        atoms.push(...cell);
+        atoms.push(...CELL_Q_NOTE);
         remaining -= 960;
       }
     }
     return ensureAtLeastOneSoundedNote(atoms);
   }
 
+  // R2: Pause & Tempi Semplici (2/4, 3/4, 4/4: quarter/half notes + quarter/half rests, NO eighths yet)
   if (moduleId === 'ritmico-2') {
     if (isFinalBar) {
       return ts.numerator === 2
-        ? [...CELL_EIGHTH_PAIR, ...CELL_Q_NOTE]
-        : [...CELL_EIGHTH_PAIR, ...CELL_Q_NOTE, ...CELL_HALF_NOTE];
+        ? [...CELL_Q_NOTE, ...CELL_Q_NOTE]
+        : ts.numerator === 3
+          ? [...CELL_Q_NOTE, ...CELL_HALF_NOTE]
+          : [...CELL_Q_NOTE, ...CELL_Q_NOTE, ...CELL_HALF_NOTE];
     }
     while (remaining > 0) {
-      if (remaining >= 1920 && rng() > 0.75) {
-        atoms.push(...(rng() > 0.3 ? CELL_HALF_NOTE : CELL_HALF_REST));
+      const hasNote = atoms.some((a) => !a.isRest);
+      if (remaining >= 1920 && (ts.numerator > 2 ? rng() > 0.62 : rng() > 0.72)) {
+        atoms.push(...(hasNote && rng() > 0.55 ? CELL_HALF_REST : CELL_HALF_NOTE));
         remaining -= 1920;
       } else {
-        const r = rng();
-        if (r < 0.36) {
-          atoms.push(...CELL_EIGHTH_PAIR);
-        } else if (r < 0.52 && atoms.some((a) => !a.isRest)) {
-          atoms.push(...CELL_EIGHTH_OFFBEAT);
-        } else if (r < 0.74 || atoms.every((a) => a.isRest)) {
-          atoms.push(...CELL_Q_NOTE);
-        } else {
-          atoms.push(...CELL_Q_REST);
-        }
+        const allowQuarterRest = hasNote && (ts.numerator === 2 || remaining > 960);
+        const useRest = allowQuarterRest && rng() > 0.48;
+        atoms.push(...(useRest ? CELL_Q_REST : CELL_Q_NOTE));
         remaining -= 960;
       }
     }
     return ensureAtLeastOneSoundedNote(atoms);
   }
 
+  // R3: Suddivisione Binaria (Crome in battere in 2/4, 3/4, 4/4 — NO offbeat rests yet)
   if (moduleId === 'ritmico-3') {
+    if (isFinalBar) {
+      return ts.numerator === 2
+        ? [...CELL_EIGHTH_PAIR, ...CELL_Q_NOTE]
+        : ts.numerator === 3
+          ? [...CELL_EIGHTH_PAIR, ...CELL_HALF_NOTE]
+          : [...CELL_EIGHTH_PAIR, ...CELL_Q_NOTE, ...CELL_HALF_NOTE];
+    }
+    while (remaining > 0) {
+      const r = rng();
+      if (remaining >= 1920 && r > 0.8) {
+        atoms.push(...CELL_HALF_NOTE);
+        remaining -= 1920;
+      } else if (r < 0.48) {
+        atoms.push(...CELL_EIGHTH_PAIR);
+        remaining -= 960;
+      } else if (r < 0.82 || atoms.every((a) => a.isRest)) {
+        atoms.push(...CELL_Q_NOTE);
+        remaining -= 960;
+      } else {
+        atoms.push(...CELL_Q_REST);
+        remaining -= 960;
+      }
+    }
+    return ensureAtLeastOneSoundedNote(atoms);
+  }
+
+  // R4: Contrattempo di Croma (2/4, 4/4: dedicated offbeat eighth-rest + eighth attacks)
+  if (moduleId === 'ritmico-4') {
+    if (isFinalBar) {
+      return ts.numerator === 2
+        ? [...CELL_EIGHTH_OFFBEAT, ...CELL_Q_NOTE]
+        : [...CELL_EIGHTH_OFFBEAT, ...CELL_Q_NOTE, ...CELL_HALF_NOTE];
+    }
+    while (remaining > 0) {
+      const r = rng();
+      if (r < 0.36 && (atoms.length > 0 || barIndex > 0)) {
+        atoms.push(...CELL_EIGHTH_OFFBEAT);
+        remaining -= 960;
+      } else if (r < 0.64) {
+        atoms.push(...CELL_EIGHTH_PAIR);
+        remaining -= 960;
+      } else if (r < 0.88 || atoms.every((a) => a.isRest)) {
+        atoms.push(...CELL_Q_NOTE);
+        remaining -= 960;
+      } else {
+        atoms.push(...CELL_Q_REST);
+        remaining -= 960;
+      }
+    }
+    return ensureAtLeastOneSoundedNote(atoms);
+  }
+
+  // R5: Legature di Valore (3/4, 4/4: internal ties + genuine cross-barline ties)
+  if (moduleId === 'ritmico-5') {
+    if (options?.startsWithBarlineTie) {
+      atoms.push({ figureDuration: 4, dots: 0, isRest: false, isTiedContinuation: true });
+      remaining -= 960;
+    }
+    if (isFinalBar) {
+      while (remaining > 0) {
+        if (remaining >= 1920) {
+          atoms.push(...CELL_HALF_NOTE);
+          remaining -= 1920;
+        } else {
+          atoms.push(...CELL_Q_NOTE);
+          remaining -= 960;
+        }
+      }
+      return atoms;
+    }
+    while (remaining > 0) {
+      // Reserve final quarter as a sounded note on even bars so next bar can tie across the barline
+      if (remaining === 960 && barIndex % 2 === 0) {
+        atoms.push(...CELL_Q_NOTE);
+        remaining -= 960;
+        continue;
+      }
+      const r = rng();
+      if (remaining >= 1920 && r < 0.44) {
+        atoms.push(...CELL_TIE_HALF_QUARTER);
+        remaining -= 1920;
+      } else if (r < 0.72) {
+        atoms.push(...CELL_EIGHTH_PAIR);
+        remaining -= 960;
+      } else {
+        atoms.push(...CELL_Q_NOTE);
+        remaining -= 960;
+      }
+    }
+    return ensureAtLeastOneSoundedNote(atoms);
+  }
+
+  // R6: Punto di Valore (3/4, 4/4: dotted half & dotted quarter + eighth)
+  if (moduleId === 'ritmico-6') {
     if (isFinalBar) {
       return ts.numerator === 3
         ? [...CELL_DOTTED_HALF]
         : [...CELL_DOTTED_Q_EIGHTH, ...CELL_HALF_NOTE];
     }
-    if (ts.numerator === 3 && rng() > 0.75) {
+    if (ts.numerator === 3 && barIndex === 1 && rng() > 0.4) {
       return [...CELL_DOTTED_HALF];
     }
     while (remaining > 0) {
-      if (remaining >= 1920 && rng() < 0.38) {
+      const r = rng();
+      if (remaining >= 1920 && r < 0.54) {
         atoms.push(...CELL_DOTTED_Q_EIGHTH);
         remaining -= 1920;
-      } else if (remaining >= 1920 && rng() < 0.35 && atoms.some((a) => !a.isRest)) {
-        atoms.push(...CELL_TIE_HALF_QUARTER);
-        remaining -= 1920;
+      } else if (r < 0.78) {
+        atoms.push(...CELL_EIGHTH_PAIR);
+        remaining -= 960;
+      } else if (r < 0.92 || atoms.every((a) => a.isRest)) {
+        atoms.push(...CELL_Q_NOTE);
+        remaining -= 960;
       } else {
-        const r = rng();
-        if (r < 0.35) {
-          atoms.push(...CELL_EIGHTH_PAIR);
-        } else if (r < 0.78 || atoms.every((a) => a.isRest)) {
-          atoms.push(...CELL_Q_NOTE);
-        } else {
-          atoms.push(...CELL_Q_REST);
-        }
+        atoms.push(...CELL_Q_REST);
         remaining -= 960;
       }
     }
     return ensureAtLeastOneSoundedNote(atoms);
   }
 
-  // ritmico-4 (or melodic-3/4 helper)
-  if (isFinalBar) {
-    return [...CELL_TRIPLET, ...CELL_EIGHTH_PAIR, ...CELL_HALF_NOTE];
-  }
-  while (remaining > 0) {
-    if (remaining >= 1920 && rng() < 0.38) {
-      atoms.push(...(rng() > 0.45 ? CELL_SYNC_EIGHTH_Q_EIGHTH : CELL_DOTTED_Q_EIGHTH));
-      remaining -= 1920;
-    } else {
+  // R7: Semicrome: Quartine Regolari (2/4, 4/4)
+  if (moduleId === 'ritmico-7') {
+    if (isFinalBar) {
+      return ts.numerator === 2
+        ? [...CELL_SIXTEENTH_QUAD, ...CELL_Q_NOTE]
+        : [...CELL_SIXTEENTH_QUAD, ...CELL_EIGHTH_PAIR, ...CELL_HALF_NOTE];
+    }
+    while (remaining > 0) {
       const r = rng();
-      if (r < 0.28) {
-        atoms.push(...CELL_TRIPLET);
-      } else if (r < 0.48) {
+      if (r < 0.42) {
         atoms.push(...CELL_SIXTEENTH_QUAD);
       } else if (r < 0.72) {
         atoms.push(...CELL_EIGHTH_PAIR);
-      } else if (r < 0.88 || atoms.every((a) => a.isRest)) {
+      } else if (r < 0.9 || atoms.every((a) => a.isRest)) {
         atoms.push(...CELL_Q_NOTE);
       } else {
         atoms.push(...CELL_Q_REST);
       }
       remaining -= 960;
     }
+    return ensureAtLeastOneSoundedNote(atoms);
+  }
+
+  // R8: Cellule di Semicrome — Galoppi (8+16+16 & 16+16+8)
+  if (moduleId === 'ritmico-8') {
+    if (isFinalBar) {
+      return ts.numerator === 2
+        ? [...CELL_EIGHTH_TWO_16, ...CELL_Q_NOTE]
+        : [...CELL_EIGHTH_TWO_16, ...CELL_TWO_16_EIGHTH, ...CELL_HALF_NOTE];
+    }
+    while (remaining > 0) {
+      const r = rng();
+      if (r < 0.34) {
+        atoms.push(...CELL_EIGHTH_TWO_16);
+      } else if (r < 0.68) {
+        atoms.push(...CELL_TWO_16_EIGHTH);
+      } else if (r < 0.82) {
+        atoms.push(...CELL_SIXTEENTH_QUAD);
+      } else if (r < 0.93) {
+        atoms.push(...CELL_EIGHTH_PAIR);
+      } else {
+        atoms.push(...CELL_Q_NOTE);
+      }
+      remaining -= 960;
+    }
+    return ensureAtLeastOneSoundedNote(atoms);
+  }
+
+  // R9: Croma Puntata + Semicroma & Pause di 16° (2/4, 4/4)
+  if (moduleId === 'ritmico-9') {
+    if (isFinalBar) {
+      return ts.numerator === 2
+        ? [...CELL_DOTTED_8_16, ...CELL_Q_NOTE]
+        : [...CELL_DOTTED_8_16, ...CELL_EIGHTH_PAIR, ...CELL_HALF_NOTE];
+    }
+    while (remaining > 0) {
+      const r = rng();
+      if (r < 0.38) {
+        atoms.push(...CELL_DOTTED_8_16);
+      } else if (r < 0.62 && (atoms.length > 0 || barIndex > 0)) {
+        atoms.push(...CELL_REST16_THREE_16);
+      } else if (r < 0.78) {
+        atoms.push(...CELL_EIGHTH_TWO_16);
+      } else if (r < 0.9) {
+        atoms.push(...CELL_EIGHTH_PAIR);
+      } else {
+        atoms.push(...CELL_Q_NOTE);
+      }
+      remaining -= 960;
+    }
+    return ensureAtLeastOneSoundedNote(atoms);
+  }
+
+  // R10: Sincopi Regolari & Brevi (4/4: 8-4-8, 4-2-4, tied syncopations)
+  if (moduleId === 'ritmico-10') {
+    if (isFinalBar) {
+      return [...CELL_SYNC_EIGHTH_Q_EIGHTH, ...CELL_HALF_NOTE];
+    }
+    if (barIndex === 2 && rng() < 0.55) {
+      return [...CELL_SYNC_Q_HALF_Q];
+    }
+    while (remaining > 0) {
+      const r = rng();
+      if (remaining >= 1920 && r < 0.48) {
+        atoms.push(...CELL_SYNC_EIGHTH_Q_EIGHTH);
+        remaining -= 1920;
+      } else if (remaining >= 1920 && r < 0.72) {
+        atoms.push(...CELL_SYNC_TIE_EIGHTH);
+        remaining -= 1920;
+      } else if (r < 0.86) {
+        atoms.push(...CELL_EIGHTH_PAIR);
+        remaining -= 960;
+      } else {
+        atoms.push(...CELL_Q_NOTE);
+        remaining -= 960;
+      }
+    }
+    return ensureAtLeastOneSoundedNote(atoms);
+  }
+
+  // R11: Terzine di Crome & Alternanza Binario↔Ternario (3/4, 4/4)
+  if (isFinalBar) {
+    return ts.numerator === 3
+      ? [...CELL_TRIPLET, ...CELL_HALF_NOTE]
+      : [...CELL_TRIPLET, ...CELL_EIGHTH_PAIR, ...CELL_HALF_NOTE];
+  }
+  while (remaining > 0) {
+    const r = rng();
+    if (r < 0.44) {
+      atoms.push(...CELL_TRIPLET);
+    } else if (r < 0.76) {
+      atoms.push(...CELL_EIGHTH_PAIR);
+    } else if (r < 0.9 || atoms.every((a) => a.isRest)) {
+      atoms.push(...CELL_Q_NOTE);
+    } else {
+      atoms.push(...CELL_Q_REST);
+    }
+    remaining -= 960;
   }
   return ensureAtLeastOneSoundedNote(atoms);
 }
@@ -1656,35 +2368,83 @@ function meetsModulePedagogicalCriteria(
 
   if (moduleId === 'ritmico-1') {
     const distinctDurations = new Set(sounded.map((e) => e.figureDuration));
-    return distinctDurations.size >= 2 && rests.length >= 1;
+    return distinctDurations.size >= 2 && rests.length === 0 && eighths.length === 0;
   }
 
   if (moduleId === 'ritmico-2') {
-    const hasOffbeat = sounded.some((e) => Math.abs((e.beatInBar % 1) - 0.5) < 0.08);
-    return eighths.length >= 4 && hasOffbeat && rests.length >= 1;
+    const distinctDurations = new Set(sounded.map((e) => e.figureDuration));
+    return distinctDurations.size >= 2 && rests.length >= 2 && eighths.length === 0;
   }
 
   if (moduleId === 'ritmico-3') {
-    if (ts.numerator === 3) {
-      return dotted.length >= 2 && (ties.length >= 1 || eighths.length >= 2);
-    }
-    return dotted.length >= 2 && ties.length >= 1;
+    const hasOffbeat = sounded.some((e) => Math.abs((e.beatInBar % 1) - 0.5) < 0.08 && e.figureDuration === 8 && events[e.index - 1]?.isRest);
+    return eighths.length >= 6 && !hasOffbeat;
   }
 
   if (moduleId === 'ritmico-4') {
-    if (ts.numerator === 6 && ts.denominator === 8) {
-      const hasEighthQuarter = events.some(
-        (e, idx) =>
-          !e.isRest &&
-          e.figureDuration === 8 &&
-          idx + 1 < events.length &&
-          !events[idx + 1].isRest &&
-          events[idx + 1].figureDuration === 4 &&
-          events[idx + 1].barIndex === e.barIndex,
-      );
-      return eighths.length >= 4 && dotted.length >= 2 && hasEighthQuarter;
-    }
-    const hasSyncopation = events.some(
+    const offbeatHits = events.filter(
+      (e, idx) =>
+        !e.isRest &&
+        e.figureDuration === 8 &&
+        idx > 0 &&
+        events[idx - 1].isRest &&
+        events[idx - 1].figureDuration === 8 &&
+        events[idx - 1].barIndex === e.barIndex,
+    );
+    return offbeatHits.length >= 3;
+  }
+
+  if (moduleId === 'ritmico-5') {
+    const barlineTies = ties.filter((t) => Math.abs(t.beatInBar - 1) < 0.02 && t.barIndex > 0);
+    return ties.length >= 3 && barlineTies.length >= 1;
+  }
+
+  if (moduleId === 'ritmico-6') {
+    const dottedQuarters = events.filter((e) => !e.isRest && e.figureDuration === 4 && e.dots === 1);
+    return dottedQuarters.length >= 3;
+  }
+
+  if (moduleId === 'ritmico-7') {
+    // At least 3 full 16th-note quartets (>=12 sixteenth notes)
+    return sixteenths.length >= 12;
+  }
+
+  if (moduleId === 'ritmico-8') {
+    // Must contain BOTH gallop shapes: 8+16+16 and 16+16+8
+    const hasForwardGallop = events.some(
+      (e, idx) =>
+        !e.isRest &&
+        e.figureDuration === 8 &&
+        e.dots === 0 &&
+        idx + 2 < events.length &&
+        !events[idx + 1].isRest &&
+        events[idx + 1].figureDuration === 16 &&
+        !events[idx + 2].isRest &&
+        events[idx + 2].figureDuration === 16 &&
+        events[idx + 2].barIndex === e.barIndex,
+    );
+    const hasReverseGallop = events.some(
+      (e, idx) =>
+        !e.isRest &&
+        e.figureDuration === 16 &&
+        idx + 2 < events.length &&
+        !events[idx + 1].isRest &&
+        events[idx + 1].figureDuration === 16 &&
+        !events[idx + 2].isRest &&
+        events[idx + 2].figureDuration === 8 &&
+        events[idx + 2].barIndex === e.barIndex,
+    );
+    return hasForwardGallop && hasReverseGallop && sixteenths.length >= 8;
+  }
+
+  if (moduleId === 'ritmico-9') {
+    const dottedEighths = events.filter((e) => !e.isRest && e.figureDuration === 8 && e.dots === 1);
+    const rest16ths = events.filter((e) => e.isRest && e.figureDuration === 16);
+    return dottedEighths.length >= 2 && rest16ths.length >= 1;
+  }
+
+  if (moduleId === 'ritmico-10') {
+    const shortSyncCount = events.filter(
       (e, idx) =>
         !e.isRest &&
         e.figureDuration === 8 &&
@@ -1692,9 +2452,43 @@ function meetsModulePedagogicalCriteria(
         !events[idx + 1].isRest &&
         events[idx + 1].figureDuration === 4 &&
         !events[idx + 2].isRest &&
-        events[idx + 2].figureDuration === 8,
+        events[idx + 2].figureDuration === 8 &&
+        events[idx + 2].barIndex === e.barIndex,
+    ).length;
+    return shortSyncCount >= 2 && (shortSyncCount >= 3 || ties.length >= 1 || sounded.some((e) => e.figureDuration === 2 && Math.abs(e.beatInBar - 2) < 0.05));
+  }
+
+  if (moduleId === 'ritmico-11') {
+    return triplets.length >= 9 && eighths.length >= 4;
+  }
+
+  if (moduleId === 'ritmico-12') {
+    const hasEighthQuarter = events.some(
+      (e, idx) =>
+        !e.isRest &&
+        e.figureDuration === 8 &&
+        idx + 1 < events.length &&
+        !events[idx + 1].isRest &&
+        events[idx + 1].figureDuration === 4 &&
+        events[idx + 1].barIndex === e.barIndex,
     );
-    return triplets.length >= 3 && sixteenths.length >= 4 && hasSyncopation;
+    return ts.numerator === 6 && ts.denominator === 8 && eighths.length >= 6 && dotted.length >= 2 && hasEighthQuarter;
+  }
+
+  if (moduleId === 'ritmico-13') {
+    return (
+      (ts.numerator === 9 || ts.numerator === 12) &&
+      ts.denominator === 8 &&
+      sixteenths.length >= 2 &&
+      eighths.length >= 8
+    );
+  }
+
+  if (moduleId === 'ritmico-14') {
+    if (ts.numerator === 5 && ts.denominator === 4) {
+      return eighths.length >= 6 && (triplets.length >= 3 || dotted.length >= 1 || sixteenths.length >= 2);
+    }
+    return ts.numerator === 7 && ts.denominator === 8 && eighths.length >= 12;
   }
 
   // Melodic checks across M1..M14
@@ -1842,9 +2636,45 @@ function buildSolfeggioCandidate(
   const tsIndex = Math.abs(baseSeed) % mod.timeSignatures.length;
   const timeSignature = mod.timeSignatures[tsIndex] ?? mod.timeSignatures[0];
 
-  const isCompound = timeSignature.numerator === 6 && timeSignature.denominator === 8;
+  const isEighthMeter = timeSignature.denominator === 8;
+  const asymmetricVariant: 0 | 1 = ((Math.abs(baseSeed) + attemptOffset) % 2) as 0 | 1;
   const msPerQuarter = 60000 / bpm;
   const ticksToMs = (ticks: number): number => (ticks / TICKS_PER_QUARTER) * msPerQuarter;
+
+  let meterGroupingLabel: string | undefined;
+  let accentStepIndices: number[] = [0];
+  let preCountBeats = timeSignature.numerator;
+  let preCountBeatMs = msPerQuarter;
+
+  if (timeSignature.numerator === 6 && timeSignature.denominator === 8) {
+    meterGroupingLabel = '6/8 · 2 mov. ternari';
+    accentStepIndices = [0, 3];
+    preCountBeats = 6;
+    preCountBeatMs = msPerQuarter * 0.5;
+  } else if (timeSignature.numerator === 9 && timeSignature.denominator === 8) {
+    meterGroupingLabel = '9/8 · 3 mov. ternari';
+    accentStepIndices = [0, 3, 6];
+    preCountBeats = 3;
+    preCountBeatMs = msPerQuarter * 1.5;
+  } else if (timeSignature.numerator === 12 && timeSignature.denominator === 8) {
+    meterGroupingLabel = '12/8 · 4 mov. ternari';
+    accentStepIndices = [0, 3, 6, 9];
+    preCountBeats = 4;
+    preCountBeatMs = msPerQuarter * 1.5;
+  } else if (timeSignature.numerator === 7 && timeSignature.denominator === 8) {
+    meterGroupingLabel = asymmetricVariant === 0 ? '7/8 (2+2+3)' : '7/8 (3+2+2)';
+    accentStepIndices = asymmetricVariant === 0 ? [0, 2, 4] : [0, 3, 5];
+    preCountBeats = 7;
+    preCountBeatMs = msPerQuarter * 0.5;
+  } else if (timeSignature.numerator === 5 && timeSignature.denominator === 4) {
+    meterGroupingLabel = asymmetricVariant === 0 ? '5/4 (3+2)' : '5/4 (2+3)';
+    accentStepIndices = asymmetricVariant === 0 ? [0, 3] : [0, 2];
+    preCountBeats = 5;
+    preCountBeatMs = msPerQuarter;
+  } else if (isEighthMeter) {
+    preCountBeats = timeSignature.numerator;
+    preCountBeatMs = msPerQuarter * 0.5;
+  }
 
   const keySpec =
     mod.courseType === 'melodic'
@@ -1856,9 +2686,20 @@ function buildSolfeggioCandidate(
   // Build bars of atoms first
   const barsAtoms: RhythmicAtomSpec[][] = [];
   for (let b = 0; b < barsCount; b++) {
+    const prevBar = b > 0 ? barsAtoms[b - 1] : null;
+    const prevLastAtom = prevBar && prevBar.length > 0 ? prevBar[prevBar.length - 1] : null;
+    const startsWithBarlineTie =
+      mod.id === 'ritmico-5' &&
+      b > 0 &&
+      b % 2 === 1 &&
+      Boolean(prevLastAtom && !prevLastAtom.isRest && !prevLastAtom.isTiedContinuation);
+
     const atoms =
       mod.courseType === 'rhythmic'
-        ? buildRhythmicBarAtoms(mod.id, timeSignature, b, barsCount, rng)
+        ? buildRhythmicBarAtoms(mod.id, timeSignature, b, barsCount, rng, {
+            startsWithBarlineTie,
+            asymmetricVariant,
+          })
         : buildMelodicBarAtoms(mod.id, timeSignature, b, barsCount, rng);
     barsAtoms.push(atoms);
   }
@@ -1970,8 +2811,6 @@ function buildSolfeggioCandidate(
   const header = `\\tempo ${bpm} . \\staff{score} ${clefDirective}${ksDirective} \\ts ${timeSignature.numerator} ${timeSignature.denominator} \\tuning piano${instrumentDirective}`;
   const alphaTex = `${header} ${barTexStrings.join(' | ')} |`;
 
-  const preCountBeats = isCompound ? 6 : timeSignature.numerator;
-  const preCountBeatMs = isCompound ? msPerQuarter * 0.5 : msPerQuarter;
   const firstOnset = events.find((e) => e.requiresOnset && e.expectedMidi !== null);
 
   return {
@@ -1984,6 +2823,8 @@ function buildSolfeggioCandidate(
       bpm,
       barsCount,
       timeSignature,
+      meterGroupingLabel,
+      accentStepIndices,
       keySignature: keySpec?.keySignature,
       keyLabel: keySpec?.keyLabel,
       tonicMode: keySpec?.tonicMode,
@@ -3348,27 +4189,32 @@ export function getModuleConsolidationTarget(moduleId: SolfeggioModuleId): {
   }
   // Final module (R4 / M14) consolidation benchmark
   return {
-    requiredAccuracyPct: mod.id === 'melodico-14' ? 86 : 85,
+    requiredAccuracyPct: mod.id === 'melodico-14' || mod.id === 'ritmico-14' ? 86 : 85,
     requiredPitchAccuracyPct: mod.id === 'melodico-14' ? 86 : mod.courseType === 'melodic' ? 85 : 0,
-    maxMeanDeltaMs: mod.id === 'melodico-14' ? 115 : mod.courseType === 'melodic' ? 120 : 95,
+    maxMeanDeltaMs: mod.id === 'melodico-14' ? 115 : mod.id === 'ritmico-14' ? 92 : mod.courseType === 'melodic' ? 120 : 95,
     requiredPasses: 5,
     requiredMinBpm: mod.unlockMinBpm,
   };
 }
 
 /**
- * Evaluates a 1-shot diagnostic Section Skip Exam (guide OFF, >=85% overall & pitch, <=130ms, target BPM).
+ * Evaluates a 1-shot diagnostic Section Skip Exam for either Rhythmic or Melodic sections
+ * (guide OFF, >=85% overall accuracy, >=85% pitch for melodic, <=115ms rhythmic / <=130ms melodic, target BPM).
  */
 export function evaluateSectionSkipExam(
-  targetSectionId: MelodicSectionId,
+  targetSectionId: SolfeggioSectionId,
   evaluation: SolfeggioEvaluationResult,
-  options: { guideEnabled: boolean },
+  options: { guideEnabled: boolean; courseType?: SolfeggioCourseType },
 ): SectionSkipExamQualification {
-  const sec = MELODIC_SECTION_MAP[targetSectionId];
+  const courseType = options.courseType ?? evaluation.courseType;
+  const sec =
+    courseType === 'rhythmic'
+      ? RHYTHMIC_SECTION_MAP[targetSectionId]
+      : MELODIC_SECTION_MAP[targetSectionId];
   const examMod = sec?.skipExamModuleId ? SOLFEGGIO_MODULE_MAP[sec.skipExamModuleId] : null;
   const requiredAccuracyPct = 85;
-  const requiredPitchAccuracyPct = 85;
-  const maxMeanDeltaMs = 130;
+  const requiredPitchAccuracyPct = courseType === 'melodic' ? 85 : 0;
+  const maxMeanDeltaMs = courseType === 'melodic' ? 130 : 115;
   const requiredMinBpm = examMod?.unlockMinBpm ?? 66;
 
   const reasons: string[] = [];
@@ -3381,7 +4227,7 @@ export function evaluateSectionSkipExam(
   if (evaluation.overallAccuracyPct < requiredAccuracyPct) {
     reasons.push(`Serve almeno l’${requiredAccuracyPct}% di punteggio totale (ottenuto ${evaluation.overallAccuracyPct}%).`);
   }
-  if (evaluation.pitchAccuracyPct < requiredPitchAccuracyPct) {
+  if (courseType === 'melodic' && evaluation.pitchAccuracyPct < requiredPitchAccuracyPct) {
     reasons.push(`Serve almeno l’${requiredPitchAccuracyPct}% di intonazione (ottenuto ${evaluation.pitchAccuracyPct}%).`);
   }
   if (evaluation.meanAbsDeltaMs > maxMeanDeltaMs) {
@@ -3389,6 +4235,7 @@ export function evaluateSectionSkipExam(
   }
 
   return {
+    courseType,
     targetSectionId,
     passed: reasons.length === 0,
     reasons,
@@ -3464,9 +4311,11 @@ export function evaluateSolfeggioQualification(
 export function computeSolfeggioProgression(
   masteryMap: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>,
   unlockedMelodicSections: MelodicSectionId[] = [],
+  unlockedRhythmicSections: SolfeggioSectionId[] = [],
 ): Record<SolfeggioModuleId, SolfeggioModuleProgression> {
   const result = {} as Record<SolfeggioModuleId, SolfeggioModuleProgression>;
-  const skippedSet = new Set<MelodicSectionId>(unlockedMelodicSections);
+  const skippedMelodicSet = new Set<SolfeggioSectionId>(unlockedMelodicSections);
+  const skippedRhythmicSet = new Set<SolfeggioSectionId>(unlockedRhythmicSections);
 
   for (const mod of SOLFEGGIO_MODULES) {
     const mastery = masteryMap[mod.id] ?? null;
@@ -3489,10 +4338,16 @@ export function computeSolfeggioProgression(
       continue;
     }
 
-    // Check if this module is the entry level of a melodic section unlocked via Section Skip Exam
-    const sectionDef = mod.sectionId ? MELODIC_SECTION_MAP[mod.sectionId] : null;
+    // Check if this module is the entry level of a section unlocked via Section Skip Exam
+    const sectionDef = mod.sectionId
+      ? mod.courseType === 'rhythmic'
+        ? RHYTHMIC_SECTION_MAP[mod.sectionId]
+        : MELODIC_SECTION_MAP[mod.sectionId]
+      : null;
+    const activeSkippedSet =
+      mod.courseType === 'rhythmic' ? skippedRhythmicSet : skippedMelodicSet;
     const isSectionEntrySkipped = Boolean(
-      sectionDef && sectionDef.entryModuleId === mod.id && skippedSet.has(sectionDef.id),
+      sectionDef && sectionDef.entryModuleId === mod.id && activeSkippedSet.has(sectionDef.id),
     );
 
     const prereqDef = SOLFEGGIO_MODULE_MAP[mod.prerequisiteModuleId];
@@ -3535,8 +4390,8 @@ export function computeSolfeggioProgression(
   return result;
 }
 
-export interface MelodicSectionProgress {
-  section: MelodicSectionDef;
+export interface SolfeggioSectionProgress {
+  section: SolfeggioSectionDef;
   unlocked: boolean;
   unlockedBySkip: boolean;
   completed: boolean;
@@ -3545,14 +4400,22 @@ export interface MelodicSectionProgress {
   canTakeSkipExam: boolean;
 }
 
-export function computeMelodicSectionProgression(
-  masteryMap: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>,
-  unlockedMelodicSections: MelodicSectionId[] = [],
-): Record<MelodicSectionId, MelodicSectionProgress> {
-  const modProg = computeSolfeggioProgression(masteryMap, unlockedMelodicSections);
-  const res = {} as Record<MelodicSectionId, MelodicSectionProgress>;
+export type MelodicSectionProgress = SolfeggioSectionProgress;
 
-  for (const section of MELODIC_SECTIONS) {
+export function computeCourseSectionProgression(
+  courseType: SolfeggioCourseType,
+  masteryMap: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>,
+  unlockedSections: SolfeggioSectionId[] = [],
+): Record<SolfeggioSectionId, SolfeggioSectionProgress> {
+  const modProg = computeSolfeggioProgression(
+    masteryMap,
+    courseType === 'melodic' ? unlockedSections : [],
+    courseType === 'rhythmic' ? unlockedSections : [],
+  );
+  const res = {} as Record<SolfeggioSectionId, SolfeggioSectionProgress>;
+  const sections = getSectionsForCourse(courseType);
+
+  for (const section of sections) {
     const entryProg = modProg[section.entryModuleId];
     const consolidatedCount = section.moduleIds.filter((id) => modProg[id]?.consolidated).length;
     const unlocked = Boolean(entryProg?.unlocked);
@@ -3568,4 +4431,18 @@ export function computeMelodicSectionProgression(
   }
 
   return res;
+}
+
+export function computeMelodicSectionProgression(
+  masteryMap: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>,
+  unlockedMelodicSections: MelodicSectionId[] = [],
+): Record<MelodicSectionId, MelodicSectionProgress> {
+  return computeCourseSectionProgression('melodic', masteryMap, unlockedMelodicSections);
+}
+
+export function computeRhythmicSectionProgression(
+  masteryMap: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>,
+  unlockedRhythmicSections: SolfeggioSectionId[] = [],
+): Record<SolfeggioSectionId, SolfeggioSectionProgress> {
+  return computeCourseSectionProgression('rhythmic', masteryMap, unlockedRhythmicSections);
 }

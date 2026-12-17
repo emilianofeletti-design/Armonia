@@ -386,6 +386,7 @@ function ArmoniaApp() {
             progression={progression}
             solfeggioMasteryMap={solfeggioStore.masteryMap}
             unlockedMelodicSections={solfeggioStore.unlockedMelodicSections}
+            unlockedRhythmicSections={solfeggioStore.unlockedRhythmicSections}
             onStartPractice={handleStartPractice}
             onStartPlacementExam={handleStartPlacementExam}
             onOpenSolfeggio={() => {

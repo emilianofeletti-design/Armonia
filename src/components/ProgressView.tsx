@@ -5,12 +5,13 @@ import { SEAL_LABELS } from '../shared/learningEngine';
 import {
   computeSolfeggioProgression,
   MELODIC_SECTION_MAP,
+  RHYTHMIC_SECTION_MAP,
   SOLFEGGIO_MODULES,
 } from '../shared/solfeggioEngine';
 import type {
-  MelodicSectionId,
   SolfeggioModuleId,
   SolfeggioModuleMastery,
+  SolfeggioSectionId,
 } from '../shared/solfeggioTypes';
 import type {
   CurriculumProgressionSnapshot,
@@ -26,7 +27,8 @@ interface ProgressViewProps {
   sessions: PracticeSessionRecord[];
   progression: CurriculumProgressionSnapshot;
   solfeggioMasteryMap?: Partial<Record<SolfeggioModuleId, SolfeggioModuleMastery>>;
-  unlockedMelodicSections?: MelodicSectionId[];
+  unlockedMelodicSections?: SolfeggioSectionId[];
+  unlockedRhythmicSections?: SolfeggioSectionId[];
   onStartPractice: (topicId: TopicId, mode: PracticeMode) => void;
   onStartPlacementExam: (targetTopicId: TopicId) => void;
   onOpenSolfeggio?: () => void;
@@ -45,13 +47,18 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
   progression,
   solfeggioMasteryMap = {},
   unlockedMelodicSections = [],
+  unlockedRhythmicSections = [],
   onStartPractice,
   onStartPlacementExam,
   onOpenSolfeggio,
 }) => {
   const recentChartSessions = [...sessions].slice(0, 12).reverse();
   const { rank } = progression;
-  const solfeggioProg = computeSolfeggioProgression(solfeggioMasteryMap, unlockedMelodicSections);
+  const solfeggioProg = computeSolfeggioProgression(
+    solfeggioMasteryMap,
+    unlockedMelodicSections,
+    unlockedRhythmicSections,
+  );
 
   return (
     <div className="space-y-5 sm:space-y-8 min-w-0">
@@ -430,9 +437,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
             const m = p.mastery;
             const pathLabel =
               mod.courseType === 'rhythmic'
-                ? 'Ritmico'
+                ? mod.sectionId
+                  ? `Ritm. Sez. ${mod.sectionId} · ${RHYTHMIC_SECTION_MAP[mod.sectionId].shortTitle}`
+                  : 'Ritmico'
                 : mod.sectionId
-                  ? `Sez. ${mod.sectionId} · ${MELODIC_SECTION_MAP[mod.sectionId].shortTitle}`
+                  ? `Mel. Sez. ${mod.sectionId} · ${MELODIC_SECTION_MAP[mod.sectionId].shortTitle}`
                   : 'Melodico';
             return (
               <div key={mod.id} className="px-4 py-3 flex items-center justify-between gap-3">
@@ -488,9 +497,11 @@ export const ProgressView: React.FC<ProgressViewProps> = ({
                 const m = p.mastery;
                 const pathLabel =
                   mod.courseType === 'rhythmic'
-                    ? 'Ritmico'
+                    ? mod.sectionId
+                      ? `Ritm. Sez. ${mod.sectionId} · ${RHYTHMIC_SECTION_MAP[mod.sectionId].shortTitle}`
+                      : 'Ritmico'
                     : mod.sectionId
-                      ? `Sez. ${mod.sectionId} · ${MELODIC_SECTION_MAP[mod.sectionId].shortTitle}`
+                      ? `Mel. Sez. ${mod.sectionId} · ${MELODIC_SECTION_MAP[mod.sectionId].shortTitle}`
                       : 'Melodico';
                 return (
                   <tr key={mod.id} className="hover:bg-[#FAFBFD]">

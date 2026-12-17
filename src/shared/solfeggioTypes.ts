@@ -2,13 +2,24 @@ import type { MasterySeal } from './types';
 
 export type SolfeggioCourseType = 'rhythmic' | 'melodic';
 
-export type MelodicSectionId = 'A' | 'B' | 'C' | 'D' | 'E';
+export type SolfeggioSectionId = 'A' | 'B' | 'C' | 'D' | 'E';
+export type MelodicSectionId = SolfeggioSectionId;
 
 export type SolfeggioModuleId =
   | 'ritmico-1'
   | 'ritmico-2'
   | 'ritmico-3'
   | 'ritmico-4'
+  | 'ritmico-5'
+  | 'ritmico-6'
+  | 'ritmico-7'
+  | 'ritmico-8'
+  | 'ritmico-9'
+  | 'ritmico-10'
+  | 'ritmico-11'
+  | 'ritmico-12'
+  | 'ritmico-13'
+  | 'ritmico-14'
   | 'melodico-1'
   | 'melodico-2'
   | 'melodico-3'
@@ -24,19 +35,22 @@ export type SolfeggioModuleId =
   | 'melodico-13'
   | 'melodico-14';
 
-export interface MelodicSectionDef {
-  id: MelodicSectionId;
+export interface SolfeggioSectionDef {
+  id: SolfeggioSectionId;
+  courseType?: SolfeggioCourseType;
   code: string; // 'Sez. A' .. 'Sez. E'
   shortTitle: string;
   title: string;
   subtitle: string;
   objectiveSummary: string;
-  prerequisiteSectionId: MelodicSectionId | null;
+  prerequisiteSectionId: SolfeggioSectionId | null;
   entryModuleId: SolfeggioModuleId;
   /** Diagnostic module used when taking the 1-shot Section Skip Exam to unlock this section */
   skipExamModuleId: SolfeggioModuleId | null;
   moduleIds: SolfeggioModuleId[];
 }
+
+export type MelodicSectionDef = SolfeggioSectionDef;
 
 export type SolfeggioInputMode = 'mic' | 'tap' | 'keyboard' | 'midi';
 
@@ -107,7 +121,11 @@ export interface SolfeggioExercise {
   bpm: number;
   barsCount: number;
   timeSignature: TimeSignatureSpec;
-  keySignature?: string; // AlphaTex \ks token e.g. 'C', 'G', 'F', 'D', 'Bb', 'Am', 'Em', 'Dm', 'Bm', 'Gm'
+  /** Human-readable beat grouping label for compound/asymmetric meters (e.g. '5/4 (3+2)', '7/8 (2+2+3)', '9/8 · 3 mov.') */
+  meterGroupingLabel?: string;
+  /** 0-based metronome step indices per bar receiving a strong/secondary accent */
+  accentStepIndices?: number[];
+  keySignature?: string; // AlphaTex \ks token e.g. 'C', 'G', 'F', 'D', 'Bb', 'Am', 'Eminor', 'Dminor', 'Bminor', 'Gminor'
   keyLabel?: string; // Italian human label e.g. 'Do maggiore', 'La minore', 'Sol maggiore (1♯)'
   tonicMode?: 'major' | 'minor';
   totalTicks: number;
@@ -266,7 +284,8 @@ export interface SolfeggioModuleProgression {
 }
 
 export interface SectionSkipExamQualification {
-  targetSectionId: MelodicSectionId;
+  courseType: SolfeggioCourseType;
+  targetSectionId: SolfeggioSectionId;
   passed: boolean;
   reasons: string[];
   requiredAccuracyPct: number;

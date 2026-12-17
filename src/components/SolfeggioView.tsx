@@ -26,30 +26,32 @@ import { SEAL_LABELS } from '../shared/learningEngine';
 import {
   computeAutoLatencyCompensation,
   computeMelodicSectionProgression,
+  computeRhythmicSectionProgression,
   computeSolfeggioProgression,
   evaluateSolfeggioPerformance,
   findBestVocalLatencyEvaluation,
   generateSolfeggioExercise,
   getDefaultModuleForCourse,
-  getMelodicModulesBySection,
   getModulesByCourse,
+  getModulesBySection,
+  getSectionsForCourse,
   inferVocalOctaveShift,
   MELODIC_SECTION_MAP,
-  MELODIC_SECTIONS,
   midiToItalianLabel,
   midiToItalianNoteNameOnly,
+  RHYTHMIC_SECTION_MAP,
 } from '../shared/solfeggioEngine';
 import type {
   CapturedPerformanceEvent,
   CapturedPitchFrame,
   MelodicAnchorInterval,
   MelodicGuideTimbre,
-  MelodicSectionId,
   MelodicVoiceOctaveShift,
   SolfeggioCourseType,
   SolfeggioEvaluationResult,
   SolfeggioInputMode,
   SolfeggioModuleId,
+  SolfeggioSectionId,
 } from '../shared/solfeggioTypes';
 import type { MasterySeal } from '../shared/types';
 import {
@@ -119,9 +121,13 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     return !hasPracticeHistory && !fundDone ? 'fundamentals' : 'rhythmic';
   });
   const [courseType, setCourseType] = useState<SolfeggioCourseType>('rhythmic');
-  const [selectedMelodicSection, setSelectedMelodicSection] = useState<MelodicSectionId>('A');
+  const [selectedRhythmicSection, setSelectedRhythmicSection] = useState<SolfeggioSectionId>('A');
+  const [selectedMelodicSection, setSelectedMelodicSection] = useState<SolfeggioSectionId>('A');
   const [selectedModuleId, setSelectedModuleId] = useState<SolfeggioModuleId>('ritmico-1');
-  const [activeSkipTargetSection, setActiveSkipTargetSection] = useState<MelodicSectionId | null>(null);
+  const [activeSkipTarget, setActiveSkipTarget] = useState<{
+    courseType: SolfeggioCourseType;
+    sectionId: SolfeggioSectionId;
+  } | null>(null);
   const [inputMode, setInputMode] = useState<SolfeggioInputMode>(solfeggioStore.preferredInputMode);
   const [seed, setSeed] = useState<number>(() => Math.floor(Math.random() * 90000) + 100);
   const [bpm, setBpm] = useState<number>(72);
@@ -213,16 +219,30 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   mainStoreRef.current = mainStore;
   const solfeggioStoreRef = useRef(solfeggioStore);
   solfeggioStoreRef.current = solfeggioStore;
-  const activeSkipTargetSectionRef = useRef(activeSkipTargetSection);
-  activeSkipTargetSectionRef.current = activeSkipTargetSection;
+  const activeSkipTargetRef = useRef(activeSkipTarget);
+  activeSkipTargetRef.current = activeSkipTarget;
 
   const progression = useMemo(
     () =>
       computeSolfeggioProgression(
         solfeggioStore.masteryMap,
         solfeggioStore.unlockedMelodicSections,
+        solfeggioStore.unlockedRhythmicSections,
       ),
-    [solfeggioStore.masteryMap, solfeggioStore.unlockedMelodicSections],
+    [
+      solfeggioStore.masteryMap,
+      solfeggioStore.unlockedMelodicSections,
+      solfeggioStore.unlockedRhythmicSections,
+    ],
+  );
+
+  const rhythmicSectionProg = useMemo(
+    () =>
+      computeRhythmicSectionProgression(
+        solfeggioStore.masteryMap,
+        solfeggioStore.unlockedRhythmicSections,
+      ),
+    [solfeggioStore.masteryMap, solfeggioStore.unlockedRhythmicSections],
   );
 
   const melodicSectionProg = useMemo(
@@ -234,16 +254,20 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     [solfeggioStore.masteryMap, solfeggioStore.unlockedMelodicSections],
   );
 
+  const activeCourseSection =
+    courseType === 'melodic' ? selectedMelodicSection : selectedRhythmicSection;
+  const courseSections = useMemo(() => getSectionsForCourse(courseType), [courseType]);
   const courseModules = useMemo(() => getModulesByCourse(courseType), [courseType]);
   const visibleModules = useMemo(
-    () =>
-      courseType === 'melodic'
-        ? getMelodicModulesBySection(selectedMelodicSection)
-        : courseModules,
-    [courseType, selectedMelodicSection, courseModules],
+    () => getModulesBySection(courseType, activeCourseSection),
+    [courseType, activeCourseSection],
   );
-  const activeMelodicSectionDef = MELODIC_SECTION_MAP[selectedMelodicSection];
-  const activeMelodicSectionState = melodicSectionProg[selectedMelodicSection];
+  const activeCourseSectionMap =
+    courseType === 'melodic' ? MELODIC_SECTION_MAP : RHYTHMIC_SECTION_MAP;
+  const activeCourseSectionProg =
+    courseType === 'melodic' ? melodicSectionProg : rhythmicSectionProg;
+  const activeCourseSectionDef = activeCourseSectionMap[activeCourseSection];
+  const activeCourseSectionState = activeCourseSectionProg[activeCourseSection];
   const activeProg = progression[selectedModuleId];
   const activeModule = activeProg.module;
 
@@ -461,7 +485,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     if (phase === 'intro' || phase === 'count-in' || phase === 'performing') return;
     stopPreview();
     stopMicTest();
-    setActiveSkipTargetSection(null);
+    setActiveSkipTarget(null);
     setSkipOutcome(null);
     setActiveSection(nextSection);
     if (nextSection === 'fundamentals') {
@@ -477,6 +501,8 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     }
     if (nextSection === 'melodic') {
       setSelectedMelodicSection('A');
+    } else {
+      setSelectedRhythmicSection('A');
     }
     const defaultId = getDefaultModuleForCourse(nextSection);
     const modDef = progression[defaultId].module;
@@ -489,14 +515,18 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     setSeed((s) => s + 17);
   };
 
-  const handleSelectMelodicSection = (secId: MelodicSectionId) => {
+  const handleSelectCourseSection = (secId: SolfeggioSectionId) => {
     if (phase === 'intro' || phase === 'count-in' || phase === 'performing') return;
     stopPreview();
-    setActiveSkipTargetSection(null);
+    setActiveSkipTarget(null);
     setSkipOutcome(null);
-    setSelectedMelodicSection(secId);
+    if (courseType === 'melodic') {
+      setSelectedMelodicSection(secId);
+    } else {
+      setSelectedRhythmicSection(secId);
+    }
 
-    const sectionModules = getMelodicModulesBySection(secId);
+    const sectionModules = getModulesBySection(courseType, secId);
     const firstUnlockedPending = sectionModules.find(
       (m) => progression[m.id].unlocked && !progression[m.id].consolidated,
     );
@@ -517,10 +547,14 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     const prog = progression[modId];
     if (!prog.unlocked) return;
     stopPreview();
-    setActiveSkipTargetSection(null);
+    setActiveSkipTarget(null);
     setSkipOutcome(null);
     if (prog.module.sectionId) {
-      setSelectedMelodicSection(prog.module.sectionId);
+      if (prog.module.courseType === 'melodic') {
+        setSelectedMelodicSection(prog.module.sectionId);
+      } else {
+        setSelectedRhythmicSection(prog.module.sectionId);
+      }
     }
     setSelectedModuleId(modId);
     setBpm(prog.module.defaultBpm);
@@ -532,14 +566,22 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
     setSeed((s) => s + 29);
   };
 
-  const handleStartSectionSkipExam = (targetSectionId: MelodicSectionId) => {
+  const handleStartSectionSkipExam = (
+    targetSectionId: SolfeggioSectionId,
+    targetCourseType: SolfeggioCourseType = courseType,
+  ) => {
     if (phase === 'intro' || phase === 'count-in' || phase === 'performing') return;
-    const sec = MELODIC_SECTION_MAP[targetSectionId];
+    const secMap = targetCourseType === 'melodic' ? MELODIC_SECTION_MAP : RHYTHMIC_SECTION_MAP;
+    const sec = secMap[targetSectionId];
     if (!sec.skipExamModuleId) return;
     stopPreview();
     const examMod = progression[sec.skipExamModuleId].module;
-    setSelectedMelodicSection(targetSectionId);
-    setActiveSkipTargetSection(targetSectionId);
+    if (targetCourseType === 'melodic') {
+      setSelectedMelodicSection(targetSectionId);
+    } else {
+      setSelectedRhythmicSection(targetSectionId);
+    }
+    setActiveSkipTarget({ courseType: targetCourseType, sectionId: targetSectionId });
     setSelectedModuleId(examMod.id);
     setGuideEnabled(false);
     setAnchorEveryBars(0);
@@ -555,13 +597,18 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
   const handleCancelSkipExam = () => {
     if (phase === 'intro' || phase === 'count-in' || phase === 'performing') return;
     stopPreview();
-    setActiveSkipTargetSection(null);
+    const fallbackCourse = activeSkipTarget?.courseType ?? courseType;
+    setActiveSkipTarget(null);
     setSkipOutcome(null);
-    const melodicMods = getModulesByCourse('melodic');
+    const courseMods = getModulesByCourse(fallbackCourse);
     const fallbackMod =
-      [...melodicMods].reverse().find((m) => progression[m.id].unlocked) ?? melodicMods[0];
+      [...courseMods].reverse().find((m) => progression[m.id].unlocked) ?? courseMods[0];
     if (fallbackMod.sectionId) {
-      setSelectedMelodicSection(fallbackMod.sectionId);
+      if (fallbackCourse === 'melodic') {
+        setSelectedMelodicSection(fallbackMod.sectionId);
+      } else {
+        setSelectedRhythmicSection(fallbackMod.sectionId);
+      }
     }
     setSelectedModuleId(fallbackMod.id);
     setBpm(fallbackMod.defaultBpm);
@@ -1011,14 +1058,14 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
       setEvaluation(evalResult);
       setPhase('results');
-      const skipTarget = activeSkipTargetSectionRef.current;
+      const skipTarget = activeSkipTargetRef.current;
       if (skipTarget) {
         const savedSkip = await recordSectionSkipExamSession(
           mainStoreRef.current,
           baseSolfeggioStore,
-          skipTarget,
+          skipTarget.sectionId,
           evalResult,
-          { guideEnabled },
+          { guideEnabled, courseType: skipTarget.courseType },
         );
         onUpdateStores(savedSkip.nextMainStore, savedSkip.nextSolfeggioStore);
         setOutcome(null);
@@ -1334,108 +1381,146 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
           )}
         </div>
 
-        {/* Melodic 5-Section Conservatory Selector + Scoped Level Cards */}
+        {/* 5-Section Conservatory Selector + Scoped Level Cards (Both Rhythmic & Melodic) */}
         {activeSection !== 'fundamentals' && (
           <div className={`${mobileModulesOpen ? 'block' : 'hidden md:block'} mt-3 md:mt-6 space-y-3 sm:space-y-4`}>
-            {courseType === 'melodic' && (
-              <div className="space-y-2.5">
-                <div
-                  role="tablist"
-                  aria-label="Sezioni del percorso melodico"
-                  className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 sm:gap-2"
-                >
-                  {MELODIC_SECTIONS.map((sec) => {
-                    const secState = melodicSectionProg[sec.id];
-                    const isSelected = sec.id === selectedMelodicSection;
-                    return (
-                      <button
-                        key={sec.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={isSelected}
-                        disabled={isBusy}
-                        onClick={() => handleSelectMelodicSection(sec.id)}
-                        className={`text-left rounded-xl border px-3 py-2.5 min-h-[54px] transition-all flex flex-col justify-between gap-1 ${
-                          isSelected
-                            ? 'border-[#9E4F7E] bg-[#FDF8FB]'
-                            : secState.unlocked
-                              ? 'border-[#DCE0F2] bg-white hover:border-[#B8C0E6]'
-                              : 'border-[#E8EBF5] bg-[#FAFBFD] hover:border-[#D4D8EB]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1.5 text-[11px] font-mono tabular-nums">
-                          <span className="font-semibold text-[#9E4F7E]">Sez. {sec.id}</span>
-                          {!secState.unlocked ? (
-                            <span className="inline-flex items-center gap-0.5 font-sans text-[#7D85A2]">
-                              <Lock className="w-3 h-3" />
-                              <span>Bloccata</span>
-                            </span>
-                          ) : secState.completed ? (
-                            <span className="font-sans font-semibold text-[#0F7B55]">
-                              {secState.consolidatedCount}/{secState.totalCount}
-                            </span>
-                          ) : (
-                            <span className="text-[#555C78]">
-                              {secState.consolidatedCount}/{secState.totalCount}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs font-semibold text-[#171A2B] truncate">
-                          {sec.shortTitle}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="space-y-2.5">
+              <div
+                role="tablist"
+                aria-label={
+                  courseType === 'melodic'
+                    ? 'Sezioni del percorso melodico'
+                    : 'Sezioni del percorso ritmico'
+                }
+                className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5 sm:gap-2"
+              >
+                {courseSections.map((sec) => {
+                  const secState = activeCourseSectionProg[sec.id];
+                  const isSelected = sec.id === activeCourseSection;
+                  const activeCardStyle =
+                    courseType === 'melodic'
+                      ? 'border-[#9E4F7E] bg-[#FDF8FB]'
+                      : 'border-[#5562C8] bg-[#F7F8FE]';
+                  const sectionCodeColor =
+                    courseType === 'melodic' ? 'text-[#9E4F7E]' : 'text-[#5562C8]';
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      disabled={isBusy}
+                      onClick={() => handleSelectCourseSection(sec.id)}
+                      className={`text-left rounded-xl border px-3 py-2.5 min-h-[54px] transition-all flex flex-col justify-between gap-1 ${
+                        isSelected
+                          ? activeCardStyle
+                          : secState.unlocked
+                            ? 'border-[#DCE0F2] bg-white hover:border-[#B8C0E6]'
+                            : 'border-[#E8EBF5] bg-[#FAFBFD] hover:border-[#D4D8EB]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5 text-[11px] font-mono tabular-nums">
+                        <span className={`font-semibold ${sectionCodeColor}`}>Sez. {sec.id}</span>
+                        {!secState.unlocked ? (
+                          <span className="inline-flex items-center gap-0.5 font-sans text-[#7D85A2]">
+                            <Lock className="w-3 h-3" />
+                            <span>Bloccata</span>
+                          </span>
+                        ) : secState.completed ? (
+                          <span className="font-sans font-semibold text-[#0F7B55]">
+                            {secState.consolidatedCount}/{secState.totalCount}
+                          </span>
+                        ) : (
+                          <span className="text-[#555C78]">
+                            {secState.consolidatedCount}/{secState.totalCount}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs font-semibold text-[#171A2B] truncate">
+                        {sec.shortTitle}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
 
-                {/* Active Melodic Section Objective Strip */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl border border-[#EAEBF6] bg-[#FAFBFD] px-3.5 py-2.5 text-xs">
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#171A2B]">
-                      <span className="font-mono text-[#9E4F7E]">
-                        Sezione {activeMelodicSectionDef.id}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{activeMelodicSectionDef.title}</span>
+              {/* Active Section Objective Strip */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-2xl border border-[#EAEBF6] bg-[#FAFBFD] px-3.5 py-2.5 text-xs">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#171A2B]">
+                    <span
+                      className={`font-mono ${
+                        courseType === 'melodic' ? 'text-[#9E4F7E]' : 'text-[#5562C8]'
+                      }`}
+                    >
+                      Sezione {activeCourseSectionDef.id}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{activeCourseSectionDef.title}</span>
+                  </div>
+                  <p className="text-[#555C78] leading-snug">
+                    {activeCourseSectionDef.objectiveSummary}
+                  </p>
+                </div>
+                <div className="font-mono tabular-nums text-[11px] font-semibold text-[#555C78] shrink-0">
+                  {activeCourseSectionState.consolidatedCount}/{activeCourseSectionState.totalCount} livelli consolidati
+                </div>
+              </div>
+
+              {/* Fast Diagnostic Section Skip Exam Callout when viewing a locked section */}
+              {!activeCourseSectionState.unlocked && activeCourseSectionDef.skipExamModuleId && (
+                <div
+                  className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    courseType === 'melodic'
+                      ? 'border-[#EADCE5] bg-[#FDF8FB]'
+                      : 'border-[#DCE0F2] bg-[#F7F8FE]'
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div
+                      className={`flex items-center gap-1.5 text-xs font-semibold ${
+                        courseType === 'melodic' ? 'text-[#7B3B61]' : 'text-[#3945A8]'
+                      }`}
+                    >
+                      <ShieldCheck
+                        className={`w-4 h-4 shrink-0 ${
+                          courseType === 'melodic' ? 'text-[#9E4F7E]' : 'text-[#5562C8]'
+                        }`}
+                      />
+                      <span>Test Rapido di Salto Sezione → Sezione {activeCourseSectionDef.id}</span>
                     </div>
-                    <p className="text-[#555C78] leading-snug">
-                      {activeMelodicSectionDef.objectiveSummary}
+                    <p className="text-xs text-[#555C78] leading-relaxed">
+                      Dimostra subito la padronanza del livello{' '}
+                      {progression[activeCourseSectionDef.skipExamModuleId].module.code} (
+                      {progression[activeCourseSectionDef.skipExamModuleId].module.title}) con 1 prova a
+                      prima vista senza guida (
+                      {courseType === 'melodic'
+                        ? '≥85% precisione e intonazione, ≤130ms'
+                        : '≥85% precisione ritmica, ≤115ms'}
+                      ) per sbloccare {activeCourseSectionDef.title}.
                     </p>
                   </div>
-                  <div className="font-mono tabular-nums text-[11px] font-semibold text-[#555C78] shrink-0">
-                    {activeMelodicSectionState.consolidatedCount}/{activeMelodicSectionState.totalCount} livelli consolidati
-                  </div>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handleStartSectionSkipExam(activeCourseSectionDef.id, courseType)}
+                    className={`min-h-[44px] px-4 py-2 rounded-xl text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shrink-0 whitespace-nowrap ${
+                      courseType === 'melodic'
+                        ? 'bg-[#9E4F7E] hover:bg-[#87406B]'
+                        : 'bg-[#5562C8] hover:bg-[#4653B8]'
+                    }`}
+                  >
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>
+                      {activeSkipTarget?.courseType === courseType &&
+                      activeSkipTarget?.sectionId === activeCourseSectionDef.id
+                        ? 'Test caricato sotto'
+                        : 'Avvia Test di Salto'}
+                    </span>
+                  </button>
                 </div>
-
-                {/* Fast Diagnostic Section Skip Exam Callout when viewing a locked section */}
-                {!activeMelodicSectionState.unlocked && activeMelodicSectionDef.skipExamModuleId && (
-                  <div className="rounded-2xl border border-[#EADCE5] bg-[#FDF8FB] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#7B3B61]">
-                        <ShieldCheck className="w-4 h-4 shrink-0 text-[#9E4F7E]" />
-                        <span>Test Rapido di Salto Sezione → Sezione {activeMelodicSectionDef.id}</span>
-                      </div>
-                      <p className="text-xs text-[#555C78] leading-relaxed">
-                        Dimostra subito la padronanza del livello {progression[activeMelodicSectionDef.skipExamModuleId].module.code} ({progression[activeMelodicSectionDef.skipExamModuleId].module.title}) con 1 prova a prima vista senza guida (≥85% precisione e intonazione, ≤130ms) per sbloccare {activeMelodicSectionDef.title}.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleStartSectionSkipExam(activeMelodicSectionDef.id)}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#9E4F7E] text-white text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#87406B] transition-colors shrink-0 whitespace-nowrap"
-                    >
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
-                      <span>
-                        {activeSkipTargetSection === activeMelodicSectionDef.id
-                          ? 'Test caricato sotto'
-                          : 'Avvia Test di Salto'}
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
+              )}
+            </div>
 
             <div
               className={`grid gap-2 sm:gap-3 ${
@@ -1443,13 +1528,15 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                   ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
                   : visibleModules.length === 2
                     ? 'grid-cols-1 sm:grid-cols-2'
-                    : 'grid-cols-2 lg:grid-cols-4'
+                    : visibleModules.length === 3
+                      ? 'grid-cols-1 sm:grid-cols-3'
+                      : 'grid-cols-2 lg:grid-cols-4'
               }`}
             >
               {visibleModules.map((mod) => {
                 const prog = progression[mod.id];
                 const m = prog.mastery;
-                const selected = mod.id === selectedModuleId && activeSkipTargetSection === null;
+                const selected = mod.id === selectedModuleId && activeSkipTarget === null;
                 return (
                   <button
                     key={mod.id}
@@ -1476,7 +1563,13 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                             {SEAL_LABELS[m.seal]}
                           </span>
                         ) : prog.unlockedBySkip ? (
-                          <span className="font-sans font-semibold text-[#9E4F7E] shrink-0">Salto</span>
+                          <span
+                            className={`font-sans font-semibold shrink-0 ${
+                              courseType === 'melodic' ? 'text-[#9E4F7E]' : 'text-[#5562C8]'
+                            }`}
+                          >
+                            Salto
+                          </span>
                         ) : (
                           <span className="font-sans text-[#6A7291] shrink-0">Attivo</span>
                         )}
@@ -1700,7 +1793,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
 
                 <button
                   type="button"
-                  disabled={isBusy || activeSkipTargetSection !== null}
+                  disabled={isBusy || activeSkipTarget !== null}
                   onClick={() => setGuideEnabled((v) => !v)}
                   className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap disabled:opacity-50 ${
                     guideEnabled
@@ -1947,38 +2040,65 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
         )}
 
         {/* Active Section Skip Exam Mode Banner */}
-        {activeSkipTargetSection !== null && (
-          <div className="rounded-2xl border border-[#9E4F7E] bg-[#FDF8FB] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="space-y-0.5 text-xs">
-              <div className="flex items-center gap-1.5 font-semibold text-[#7B3B61]">
-                <ShieldCheck className="w-4 h-4 text-[#9E4F7E] shrink-0" />
-                <span>
-                  Test di Salto Sezione → Sezione {activeSkipTargetSection} ·{' '}
-                  {MELODIC_SECTION_MAP[activeSkipTargetSection].title}
-                </span>
-              </div>
-              <p className="text-[#555C78]">
-                Prova unica a prima vista senza guida continua: ottieni ≥85% precisione e intonazione, scarto ≤130ms e BPM ≥ {activeModule.defaultBpm}.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={handleCancelSkipExam}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-[#EADCE5] bg-white text-xs font-semibold text-[#7B3B61] hover:bg-[#F8EDF4] transition-colors shrink-0 whitespace-nowrap disabled:opacity-40"
+        {activeSkipTarget !== null && (() => {
+          const skipIsMelodic = activeSkipTarget.courseType === 'melodic';
+          const skipDef = (skipIsMelodic ? MELODIC_SECTION_MAP : RHYTHMIC_SECTION_MAP)[
+            activeSkipTarget.sectionId
+          ];
+          return (
+            <div
+              className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                skipIsMelodic
+                  ? 'border-[#9E4F7E] bg-[#FDF8FB]'
+                  : 'border-[#5562C8] bg-[#F7F8FE]'
+              }`}
             >
-              Annulla test
-            </button>
-          </div>
-        )}
+              <div className="space-y-0.5 text-xs">
+                <div
+                  className={`flex items-center gap-1.5 font-semibold ${
+                    skipIsMelodic ? 'text-[#7B3B61]' : 'text-[#3945A8]'
+                  }`}
+                >
+                  <ShieldCheck
+                    className={`w-4 h-4 shrink-0 ${
+                      skipIsMelodic ? 'text-[#9E4F7E]' : 'text-[#5562C8]'
+                    }`}
+                  />
+                  <span>
+                    Test di Salto Sezione → Sezione {skipDef.id} · {skipDef.title}
+                  </span>
+                </div>
+                <p className="text-[#555C78]">
+                  Prova unica a prima vista senza guida continua: ottieni{' '}
+                  {skipIsMelodic
+                    ? '≥85% precisione e intonazione, scarto ≤130ms'
+                    : '≥85% precisione ritmica, scarto ≤115ms'}{' '}
+                  e BPM ≥ {activeModule.defaultBpm}.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={handleCancelSkipExam}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-xl border bg-white text-xs font-semibold transition-colors shrink-0 whitespace-nowrap disabled:opacity-40 ${
+                  skipIsMelodic
+                    ? 'border-[#EADCE5] text-[#7B3B61] hover:bg-[#F8EDF4]'
+                    : 'border-[#DCE0F2] text-[#3945A8] hover:bg-[#EEF0FC]'
+                }`}
+              >
+                Annulla test
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Exercise Stage Metadata + Live Pre-Count Banner */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums text-[#555C78]">
               <span className="font-semibold text-[#171A2B]">
-                {activeSkipTargetSection !== null
-                  ? `Test Salto Sez. ${activeSkipTargetSection}`
+                {activeSkipTarget !== null
+                  ? `Test Salto Sez. ${activeSkipTarget.sectionId}`
                   : `${activeModule.code} · ${activeModule.title}`}
               </span>
               {courseType === 'melodic' && exercise.keyLabel && (
@@ -1990,12 +2110,13 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                 </>
               )}
               <span aria-hidden="true">·</span>
-              <span>
-                {exercise.timeSignature.numerator}/{exercise.timeSignature.denominator}
+              <span className={exercise.meterGroupingLabel ? 'font-semibold text-[#3945A8]' : undefined}>
+                {exercise.meterGroupingLabel ??
+                  `${exercise.timeSignature.numerator}/${exercise.timeSignature.denominator}`}
               </span>
               <span aria-hidden="true">·</span>
               <span>{exercise.barsCount} battute</span>
-              {activeSkipTargetSection === null && (
+              {activeSkipTarget === null && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span
@@ -2018,7 +2139,7 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                 </>
               )}
             </div>
-            {!standMode && activeModule.didacticGoal && activeSkipTargetSection === null && (
+            {!standMode && activeModule.didacticGoal && activeSkipTarget === null && (
               <p className="text-xs text-[#555C78] leading-snug">
                 Obiettivo: {activeModule.didacticGoal}
               </p>
@@ -2304,7 +2425,12 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
       {phase === 'results' && evaluation && (() => {
         const isSkipMode = skipOutcome !== null;
         const skipResult = skipOutcome?.skipResult ?? null;
-        const skipTargetDef = skipResult ? MELODIC_SECTION_MAP[skipResult.targetSectionId] : null;
+        const skipCourseType = skipResult?.courseType ?? courseType;
+        const skipTargetDef = skipResult
+          ? (skipCourseType === 'melodic' ? MELODIC_SECTION_MAP : RHYTHMIC_SECTION_MAP)[
+              skipResult.targetSectionId
+            ]
+          : null;
         const skipEntryMod = skipTargetDef ? progression[skipTargetDef.entryModuleId].module : null;
 
         const qual = outcome?.qualification ?? null;
@@ -2331,7 +2457,9 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
             friendlyHeadline = `Test di Salto Sezione ${skipTargetDef.id} non ancora superato`;
             friendlySubtitle =
               skipResult.reasons[0] ??
-              'Serve ≥85% precisione e intonazione con scarto ≤130ms senza guida continua.';
+              (skipCourseType === 'melodic'
+                ? 'Serve ≥85% precisione e intonazione con scarto ≤130ms senza guida continua.'
+                : 'Serve ≥85% precisione ritmica con scarto ≤115ms senza guida continua.');
             toneCard = 'border-[#EFE2C6] bg-[#FDFBF4]';
             toneTitle = 'text-[#8C5A08]';
           }
@@ -2379,7 +2507,11 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                     <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#555C78]">
                       <CheckCircle2 className={`w-4 h-4 shrink-0 ${toneTitle}`} />
                       {isSkipMode && skipTargetDef ? (
-                        <span className="font-semibold text-[#9E4F7E]">
+                        <span
+                          className={`font-semibold ${
+                            skipCourseType === 'melodic' ? 'text-[#9E4F7E]' : 'text-[#5562C8]'
+                          }`}
+                        >
                           Test di Salto Sez. {skipTargetDef.id}
                         </span>
                       ) : (
@@ -2439,8 +2571,14 @@ export const SolfeggioView: React.FC<SolfeggioViewProps> = ({
                       <>
                         <button
                           type="button"
-                          onClick={() => handleStartSectionSkipExam(skipTargetDef.id)}
-                          className="flex-1 sm:flex-none min-h-[46px] px-4 py-2 rounded-xl bg-[#9E4F7E] text-white text-xs font-semibold hover:bg-[#87406B]"
+                          onClick={() =>
+                            handleStartSectionSkipExam(skipTargetDef.id, skipCourseType)
+                          }
+                          className={`flex-1 sm:flex-none min-h-[46px] px-4 py-2 rounded-xl text-white text-xs font-semibold ${
+                            skipCourseType === 'melodic'
+                              ? 'bg-[#9E4F7E] hover:bg-[#87406B]'
+                              : 'bg-[#5562C8] hover:bg-[#4653B8]'
+                          }`}
                         >
                           Riprova Test di Salto
                         </button>

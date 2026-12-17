@@ -38,9 +38,11 @@ import {
 } from '../src/shared/learningEngine.ts';
 import {
   MELODIC_SECTIONS,
+  RHYTHMIC_SECTIONS,
   SOLFEGGIO_MODULES,
   computeAutoLatencyCompensation,
   computeMelodicSectionProgression,
+  computeRhythmicSectionProgression,
   computeSolfeggioProgression,
   evaluateSectionSkipExam,
   evaluateSolfeggioPerformance,
@@ -2053,20 +2055,32 @@ async function main() {
     assert.ok(perfectEval.meanAbsDeltaMs <= 20);
     assert.equal(perfectEval.qualifiesForStreak, true);
 
-    // Extra hit inside a rest must penalize score cleanly
-    const restEvent = exR.events.find((e) => e.isRest);
-    if (restEvent) {
-      const withRestHit = evaluateSolfeggioPerformance(
-        exR,
-        [
-          ...perfectEvents,
-          { id: 'rest_bad', timestampMs: restEvent.expectedMs + 140, source: 'tap', detectedMidi: null },
-        ],
-        { inputMode: 'tap', latencyOffsetMs: 0 },
-      );
-      assert.ok(withRestHit.extraOnRestCount >= 1);
-      assert.ok(withRestHit.timingAccuracyPct < perfectEval.timingAccuracyPct);
-    }
+    // Extra hit inside a rest must penalize score cleanly (verified on R2 which always has rests)
+    const exR2 = generateSolfeggioExercise({ moduleId: 'ritmico-2', seed: 404, bpm: 60 });
+    const r2PerfectEvents: CapturedPerformanceEvent[] = exR2.events
+      .filter((e) => e.requiresOnset)
+      .map((e, idx) => ({
+        id: `p2_${idx}`,
+        timestampMs: e.expectedMs,
+        source: 'tap',
+        detectedMidi: null,
+      }));
+    const r2CleanEval = evaluateSolfeggioPerformance(exR2, r2PerfectEvents, {
+      inputMode: 'tap',
+      latencyOffsetMs: 0,
+    });
+    const restEvent = exR2.events.find((e) => e.isRest);
+    assert.ok(restEvent, 'R2 must contain at least one rest');
+    const withRestHit = evaluateSolfeggioPerformance(
+      exR2,
+      [
+        ...r2PerfectEvents,
+        { id: 'rest_bad', timestampMs: restEvent.expectedMs + 140, source: 'tap', detectedMidi: null },
+      ],
+      { inputMode: 'tap', latencyOffsetMs: 0 },
+    );
+    assert.ok(withRestHit.extraOnRestCount >= 1);
+    assert.ok(withRestHit.timingAccuracyPct < r2CleanEval.timingAccuracyPct);
 
     // Melodic pitch check (exact vs octave-equivalent vs wrong pitch)
     const exM = generateSolfeggioExercise({ moduleId: 'melodico-1', seed: 505, bpm: 70 });
@@ -2295,8 +2309,9 @@ async function main() {
     assert.equal(progComplete.completed, true);
   });
 
-  await runTest('All 18 Solfeggio modules (4 Rhythmic + 14 Melodic across 5 Sections) strictly enforce level-authentic skills & AlphaTex key signatures', () => {
-    assert.equal(SOLFEGGIO_MODULES.length, 18, 'Expected 4 rhythmic + 14 melodic modules');
+  await runTest('All 28 Solfeggio modules (14 Rhythmic + 14 Melodic across 5 Sections each) strictly enforce level-authentic skills & AlphaTex signatures', () => {
+    assert.equal(SOLFEGGIO_MODULES.length, 28, 'Expected 14 rhythmic + 14 melodic modules');
+    assert.equal(RHYTHMIC_SECTIONS.length, 5, 'Expected 5 rhythmic conservatory sections A-E');
     assert.equal(MELODIC_SECTIONS.length, 5, 'Expected 5 melodic conservatory sections A-E');
 
     const C_MAJOR_PC = new Set([0, 2, 4, 5, 7, 9, 11]);
@@ -2314,26 +2329,118 @@ async function main() {
     for (let s = 1; s <= 20; s++) {
       const seed = s * 31 + 7;
 
-      // R2: eighth-note subdivisions, offbeats, and rests
+      // R1: Pulsazione & Valori Interi (4/4, NO rests, NO eighths)
+      const r1 = generateSolfeggioExercise({ moduleId: 'ritmico-1', seed });
+      assert.equal(r1.timeSignature.numerator, 4);
+      assert.equal(r1.events.filter((e) => e.isRest).length, 0, `R1 seed=${seed} must have 0 rests`);
+      assert.equal(r1.events.filter((e) => e.figureDuration === 8).length, 0, `R1 seed=${seed} must have 0 eighths`);
+
+      // R2: Pause & Tempi Semplici (>=2 rests, NO eighths)
       const r2 = generateSolfeggioExercise({ moduleId: 'ritmico-2', seed });
-      const r2Sounded = r2.events.filter((e) => e.requiresOnset);
-      const r2Eighths = r2Sounded.filter((e) => e.figureDuration === 8);
-      const r2Offbeat = r2Sounded.some((e) => Math.abs((e.beatInBar % 1) - 0.5) < 0.08);
-      assert.ok(r2Eighths.length >= 4 && r2Offbeat && r2.events.some((e) => e.isRest), `R2 seed=${seed} lacked R2 subdivisions`);
+      assert.ok(r2.events.filter((e) => e.isRest).length >= 2, `R2 seed=${seed} lacked rests`);
+      assert.equal(r2.events.filter((e) => e.figureDuration === 8).length, 0, `R2 seed=${seed} must have 0 eighths`);
 
-      // R3: dotted figures
+      // R3: Suddivisione Binaria (>=6 eighths, NO offbeat eighth rests)
       const r3 = generateSolfeggioExercise({ moduleId: 'ritmico-3', seed });
-      assert.ok(r3.events.filter((e) => e.dots === 1 && !e.isRest).length >= 2, `R3 seed=${seed} lacked dotted notes`);
+      assert.ok(r3.events.filter((e) => e.requiresOnset && e.figureDuration === 8).length >= 6, `R3 seed=${seed} lacked regular eighths`);
 
-      // R4: triplets+16ths in 4/4, or 6/8 figures
+      // R4: Contrattempo di Croma (>=3 eighth-rest + eighth pairs)
       const r4 = generateSolfeggioExercise({ moduleId: 'ritmico-4', seed });
-      if (r4.timeSignature.numerator === 4) {
-        assert.ok(r4.events.some((e) => e.tupletNumerator === 3), `R4 4/4 seed=${seed} lacked triplets`);
-        assert.ok(r4.events.some((e) => e.figureDuration === 16), `R4 4/4 seed=${seed} lacked 16ths`);
-      } else {
-        assert.equal(r4.timeSignature.numerator, 6);
-        assert.ok(r4.events.filter((e) => e.figureDuration === 8).length >= 4, `R4 6/8 seed=${seed} lacked 6/8 eighths`);
-      }
+      const r4Offbeats = r4.events.filter(
+        (e, idx) =>
+          !e.isRest &&
+          e.figureDuration === 8 &&
+          idx > 0 &&
+          r4.events[idx - 1].isRest &&
+          r4.events[idx - 1].figureDuration === 8 &&
+          r4.events[idx - 1].barIndex === e.barIndex,
+      );
+      assert.ok(r4Offbeats.length >= 3, `R4 seed=${seed} had < 3 offbeat eighth rests (${r4Offbeats.length})`);
+
+      // R5: Legature di Valore (>=3 ties including >=1 cross-barline tie!)
+      const r5 = generateSolfeggioExercise({ moduleId: 'ritmico-5', seed });
+      const r5Ties = r5.events.filter((e) => e.isTiedContinuation);
+      const r5BarlineTies = r5Ties.filter((e) => Math.abs(e.beatInBar - 1) < 0.02 && e.barIndex > 0);
+      assert.ok(r5Ties.length >= 3 && r5BarlineTies.length >= 1, `R5 seed=${seed} lacked barline ties (${r5Ties.length} ties, ${r5BarlineTies.length} barline)`);
+
+      // R6: Punto di Valore (>=3 dotted quarters)
+      const r6 = generateSolfeggioExercise({ moduleId: 'ritmico-6', seed });
+      assert.ok(r6.events.filter((e) => !e.isRest && e.figureDuration === 4 && e.dots === 1).length >= 3, `R6 seed=${seed} lacked dotted quarters`);
+
+      // R7: Quartine di Semicrome (>=12 sixteenth notes)
+      const r7 = generateSolfeggioExercise({ moduleId: 'ritmico-7', seed });
+      assert.ok(r7.events.filter((e) => e.requiresOnset && e.figureDuration === 16).length >= 12, `R7 seed=${seed} lacked 16th quartets`);
+
+      // R8: Cellule di Semicrome (both 8+16+16 and 16+16+8 gallops)
+      const r8 = generateSolfeggioExercise({ moduleId: 'ritmico-8', seed });
+      const r8HasFwd = r8.events.some(
+        (e, idx) =>
+          !e.isRest &&
+          e.figureDuration === 8 &&
+          idx + 2 < r8.events.length &&
+          r8.events[idx + 1].figureDuration === 16 &&
+          r8.events[idx + 2].figureDuration === 16 &&
+          r8.events[idx + 2].barIndex === e.barIndex,
+      );
+      const r8HasRev = r8.events.some(
+        (e, idx) =>
+          !e.isRest &&
+          e.figureDuration === 16 &&
+          idx + 2 < r8.events.length &&
+          r8.events[idx + 1].figureDuration === 16 &&
+          r8.events[idx + 2].figureDuration === 8 &&
+          r8.events[idx + 2].barIndex === e.barIndex,
+      );
+      assert.ok(r8HasFwd && r8HasRev, `R8 seed=${seed} lacked both gallop shapes`);
+
+      // R9: Croma Puntata & Pause di 16o (>=2 dotted-8th + >=1 16th rest)
+      const r9 = generateSolfeggioExercise({ moduleId: 'ritmico-9', seed });
+      assert.ok(r9.events.filter((e) => !e.isRest && e.figureDuration === 8 && e.dots === 1).length >= 2, `R9 seed=${seed} lacked dotted 8ths`);
+      assert.ok(r9.events.filter((e) => e.isRest && e.figureDuration === 16).length >= 1, `R9 seed=${seed} lacked 16th rest`);
+
+      // R10: Sincopi Regolari & Brevi (>=2 8-4-8 short syncopations)
+      const r10 = generateSolfeggioExercise({ moduleId: 'ritmico-10', seed });
+      const r10Syncs = r10.events.filter(
+        (e, idx) =>
+          !e.isRest &&
+          e.figureDuration === 8 &&
+          idx + 2 < r10.events.length &&
+          !r10.events[idx + 1].isRest &&
+          r10.events[idx + 1].figureDuration === 4 &&
+          !r10.events[idx + 2].isRest &&
+          r10.events[idx + 2].figureDuration === 8 &&
+          r10.events[idx + 2].barIndex === e.barIndex,
+      );
+      assert.ok(r10Syncs.length >= 2, `R10 seed=${seed} lacked syncopations`);
+
+      // R11: Terzine & Alternanza 2<->3 (>=9 triplet eighths + >=4 regular eighths)
+      const r11 = generateSolfeggioExercise({ moduleId: 'ritmico-11', seed });
+      const r11Triplets = r11.events.filter((e) => e.requiresOnset && e.tupletNumerator === 3).length;
+      const r11Eighths = r11.events.filter((e) => e.requiresOnset && e.figureDuration === 8 && !e.tupletNumerator).length;
+      assert.ok(r11Triplets >= 9 && r11Eighths >= 4, `R11 seed=${seed} lacked 2<->3 alternation`);
+
+      // R12: Tempo Composto 6/8
+      const r12 = generateSolfeggioExercise({ moduleId: 'ritmico-12', seed });
+      assert.equal(r12.timeSignature.numerator, 6);
+      assert.equal(r12.timeSignature.denominator, 8);
+      assert.ok(r12.meterGroupingLabel?.includes('6/8'), `R12 seed=${seed} missing 6/8 label`);
+
+      // R13: Tempi Composti 9/8 & 12/8 with compound 16ths
+      const r13 = generateSolfeggioExercise({ moduleId: 'ritmico-13', seed });
+      assert.ok(r13.timeSignature.numerator === 9 || r13.timeSignature.numerator === 12);
+      assert.equal(r13.timeSignature.denominator, 8);
+      assert.ok(r13.events.filter((e) => e.requiresOnset && e.figureDuration === 16).length >= 2, `R13 seed=${seed} lacked compound 16ths`);
+      assert.ok((r13.accentStepIndices?.length ?? 0) >= 3, `R13 seed=${seed} missing ternary accent steps`);
+
+      // R14: Tempi Dispari & Sintesi (5/4 & 7/8 with grouping labels & accents)
+      const r14 = generateSolfeggioExercise({ moduleId: 'ritmico-14', seed });
+      assert.ok(
+        (r14.timeSignature.numerator === 5 && r14.timeSignature.denominator === 4) ||
+          (r14.timeSignature.numerator === 7 && r14.timeSignature.denominator === 8),
+        `R14 seed=${seed} invalid meter`,
+      );
+      assert.ok(Boolean(r14.meterGroupingLabel), `R14 seed=${seed} missing meterGroupingLabel`);
+      assert.ok((r14.accentStepIndices?.length ?? 0) >= 2, `R14 seed=${seed} missing asymmetric accentStepIndices`);
 
       const getSoundedMidis = (ex: ReturnType<typeof generateSolfeggioExercise>) =>
         ex.events.filter((e) => e.requiresOnset && e.expectedMidi !== null).map((e) => e.expectedMidi as number);
@@ -2507,13 +2614,63 @@ async function main() {
     assert.equal(evaluateSectionSkipExam('D', strongSkipEval, { guideEnabled: false }).passed, true);
 
     // Applying unlocked Section D unlocks M11 directly (and marks unlockedBySkip = true) while M12 still requires consolidating M11
-    const afterSkipProg = computeSolfeggioProgression({}, ['D']);
+    const afterSkipProg = computeSolfeggioProgression({}, ['D'], []);
     const afterSkipSec = computeMelodicSectionProgression({}, ['D']);
     assert.equal(afterSkipSec.D.unlocked, true);
     assert.equal(afterSkipSec.D.unlockedBySkip, true);
     assert.equal(afterSkipProg['melodico-11'].unlocked, true);
     assert.equal(afterSkipProg['melodico-11'].unlockedBySkip, true);
     assert.equal(afterSkipProg['melodico-12'].unlocked, false);
+
+    // Rhythmic Section Skip Exam (e.g., jumping to Section C -> R7 via R6 diagnostic exam)
+    const initRhythmSec = computeRhythmicSectionProgression({}, []);
+    assert.equal(initRhythmSec.A.unlocked, true);
+    assert.equal(initRhythmSec.B.unlocked, false);
+    assert.equal(initRhythmSec.C.unlocked, false);
+    assert.equal(initRhythmSec.D.unlocked, false);
+    assert.equal(initRhythmSec.E.unlocked, false);
+
+    const strongRhythmSkip: SolfeggioEvaluationResult = {
+      exerciseId: 'solf_ritmico-6_777_80',
+      moduleId: 'ritmico-6',
+      courseType: 'rhythmic',
+      bpm: 80,
+      inputMode: 'tap',
+      allowOctaveEquivalent: true,
+      latencyOffsetMs: 0,
+      soundedCount: 20,
+      matchedCount: 20,
+      perfectCount: 17,
+      goodCount: 3,
+      earlyCount: 0,
+      lateCount: 0,
+      missedCount: 0,
+      wrongPitchCount: 0,
+      octaveMismatchCount: 0,
+      extraOnRestCount: 0,
+      unmatchedExtraHits: 0,
+      timingAccuracyPct: 93,
+      pitchAccuracyPct: 100,
+      overallAccuracyPct: 93,
+      meanAbsDeltaMs: 64,
+      meanSignedDeltaMs: 2,
+      deltaStdDevMs: 18,
+      earnedSeal: 'gold',
+      baseXp: 90,
+      qualifiesForStreak: true,
+      beatResults: [],
+    };
+    assert.equal(evaluateSectionSkipExam('C', strongRhythmSkip, { guideEnabled: true, courseType: 'rhythmic' }).passed, false);
+    assert.equal(evaluateSectionSkipExam('C', { ...strongRhythmSkip, meanAbsDeltaMs: 128 }, { guideEnabled: false, courseType: 'rhythmic' }).passed, false);
+    assert.equal(evaluateSectionSkipExam('C', strongRhythmSkip, { guideEnabled: false, courseType: 'rhythmic' }).passed, true);
+
+    const afterRhythmSkipProg = computeSolfeggioProgression({}, [], ['C']);
+    const afterRhythmSkipSec = computeRhythmicSectionProgression({}, ['C']);
+    assert.equal(afterRhythmSkipSec.C.unlocked, true);
+    assert.equal(afterRhythmSkipSec.C.unlockedBySkip, true);
+    assert.equal(afterRhythmSkipProg['ritmico-7'].unlocked, true);
+    assert.equal(afterRhythmSkipProg['ritmico-7'].unlockedBySkip, true);
+    assert.equal(afterRhythmSkipProg['ritmico-8'].unlocked, false);
   });
 
   await runTest('Solfeggio computes signed bias & stdDev and recovers +200ms Bluetooth output latency cleanly', () => {

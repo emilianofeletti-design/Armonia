@@ -972,19 +972,25 @@ export async function startSolfeggioExerciseClock(
     );
   }
 
-  // 1. Pre-count clicks
+  // 1. Pre-count clicks (supports 2/4, 3/4, 4/4, 5/4, 6/8, 9/8, 12/8, and 7/8 accents)
+  const accentSteps = exercise.accentStepIndices ?? [0];
+  const tsNum = exercise.timeSignature.numerator;
+  const tsDen = exercise.timeSignature.denominator;
+  const isGroupedPreCount =
+    (tsDen === 8 && (tsNum === 6 || tsNum === 7)) || (tsDen === 4 && tsNum === 5);
+
   for (let b = 0; b < exercise.preCountBeats; b++) {
     const clickSec = preCountStartCtxSec + (b * exercise.preCountBeatMs) / 1000;
-    const isCompound = exercise.timeSignature.numerator === 6 && exercise.timeSignature.denominator === 8;
-    const isAccent = b === 0 || (isCompound && b === 3);
-    scheduleMetronomeClick(ctx, clickSec, isAccent, 0.28, createdNodes);
+    const isAccent = isGroupedPreCount ? accentSteps.includes(b) : b === 0;
+    const vol = b === 0 ? 0.3 : isAccent ? 0.24 : 0.19;
+    scheduleMetronomeClick(ctx, clickSec, isAccent, vol, createdNodes);
   }
 
   // 2. Metronome clicks across all exercise measures
   if (options.metronomeEnabled) {
-    const isCompound = exercise.timeSignature.numerator === 6 && exercise.timeSignature.denominator === 8;
-    const clicksPerBar = isCompound ? 6 : exercise.timeSignature.numerator;
-    const stepSec = isCompound ? 60 / exercise.bpm / 2 : 60 / exercise.bpm;
+    const isEighthMeter = tsDen === 8;
+    const clicksPerBar = tsNum;
+    const stepSec = isEighthMeter ? 60 / exercise.bpm / 2 : 60 / exercise.bpm;
     // Keep the metronome slightly softer when the rhythmic clap/drum guide is playing in foreground
     const metroVol =
       exercise.courseType === 'rhythmic' && options.guideEnabled ? 0.13 : 0.22;
@@ -992,8 +998,9 @@ export async function startSolfeggioExerciseClock(
     for (let bar = 0; bar < exercise.barsCount; bar++) {
       for (let beat = 0; beat < clicksPerBar; beat++) {
         const clickSec = exerciseStartCtxSec + (bar * clicksPerBar + beat) * stepSec;
-        const isAccent = beat === 0 || (isCompound && beat === 3);
-        scheduleMetronomeClick(ctx, clickSec, isAccent, metroVol, createdNodes);
+        const isAccent = accentSteps.includes(beat);
+        const beatVol = beat === 0 ? metroVol * 1.12 : isAccent ? metroVol * 0.96 : metroVol * 0.78;
+        scheduleMetronomeClick(ctx, clickSec, isAccent, beatVol, createdNodes);
       }
     }
   }
